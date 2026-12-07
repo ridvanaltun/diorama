@@ -418,33 +418,12 @@ struct ProfileEditor: View {
                     notice = "Added “\(copy.name)”, switched off: edit it, switch it on and save."
                 }
             }
-            Menu("Copy to Profile") {
-                let others = model.profiles.filter { $0.id != profileId && $0.archived != true }
-                if others.isEmpty { Text("No other profiles") }
-                ForEach(others) { p in
-                    Button(p.name) { Task { await copy(rule, to: p) } }
-                }
-            }
-            Button("Copy as JSON") {
-                if let data = try? DioramaCoding.prettyEncoder.encode(rule) { copyToPasteboard(String(decoding: data, as: UTF8.self)) }
-                notice = "Copied “\(rule.name)” as JSON. Use Paste Rule in any profile."
-            }
+            CopyRuleItems(rule: rule, excluding: profileId) { notice = $0 }
         } label: {
             Image(systemName: "doc.on.doc")
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help("Duplicate this rule, copy it to another profile, or copy it as JSON")
-    }
-
-    /// Saves a new version of `target` with a copy of `rule` (as it is in the editor, unsaved edits included).
-    func copy(_ rule: Rule, to target: ProfileSummary) async {
-        guard let d = await model.perform({ try await $0.profile(target.id) }) else { return }
-        var p = d.current.profile
-        let copy = RuleCopy.append(rule, to: &p)
-        guard let saved = await model.perform({ try await $0.updateProfile(target.id, p) }) else { return }
-        await model.refreshProfiles()
-        notice = "Copied to “\(target.name)” as “\(copy.name)” (now v\(saved.current.number))."
-            + (saved.syncedFile != nil ? " That profile is synced from a file: a change to the file replaces it." : "")
     }
 
     func pasteRule() {

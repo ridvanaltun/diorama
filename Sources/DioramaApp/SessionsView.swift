@@ -523,6 +523,9 @@ struct SessionHeader: View {
     @Environment(\.impacts) private var impacts
     /// The rules of the profile version this session uses (for the Rules menu).
     @State private var sessionRules: [Rule] = []
+    /// The same rules plus the session prompt as a rule (for Copy Rule).
+    @State private var copyableRules: [Rule] = []
+    @State private var copyNotice: String?
     /// Hook mode: the settings file whose Diorama hook this session's folder runs.
     @State private var hookFile: URL?
     @State private var removingHook = false
@@ -598,6 +601,9 @@ struct SessionHeader: View {
                 .fixedSize()
                 if session.status == .active, session.kind == .interactive, !sessionRules.isEmpty || session.prompt != nil {
                     SessionRulesMenu(session: session, rules: sessionRules)
+                }
+                if !copyableRules.isEmpty {
+                    SessionCopyRuleMenu(rules: copyableRules) { copyNotice = $0 }
                 }
                 CompareWithMenu(session: session, other: $compareWith)
                 Button { Task { draft = await model.perform { try await $0.experimentDraft(sessionId: session.id) } } } label: {
@@ -676,11 +682,15 @@ struct SessionHeader: View {
             if !session.flags.isEmpty {
                 Label(session.flags.joined(separator: ", "), systemImage: "flag").font(.caption).foregroundStyle(.orange)
             }
+            if let copyNotice {
+                Text(copyNotice).font(.caption).foregroundStyle(.secondary)
+            }
         }
         .padding(14)
-        .task(id: session.profileVersionId) {
-            guard let pid = session.profileId, let vid = session.profileVersionId else { return sessionRules = [] }
-            sessionRules = (await model.perform { try await $0.profile(pid) })?.versions.first { $0.id == vid }?.profile.rules ?? []
+        .task(id: "\(session.id)/\(session.profileVersionId ?? "")") {
+            copyNotice = nil
+            copyableRules = await model.perform { try await $0.sessionRules(session) } ?? []
+            sessionRules = copyableRules.filter { $0.id != RuleCopy.sessionPromptId }
         }
     }
 }
@@ -999,6 +1009,9 @@ struct DecisionDetailView: View {
     @State private var showTechnical = false
     @State private var showPlayground = false
     @State private var addedTest: String?
+    /// The rules the decision's session ran with, to copy the ones that applied.
+    @State private var appliedRules: [Rule] = []
+    @State private var copyNotice: String?
 
     var body: some View {
         ScrollView {
@@ -1042,12 +1055,21 @@ struct DecisionDetailView: View {
                         section("Rules that applied") {
                             ForEach(Array(zip(d.summary.rules, d.instructions + Array(repeating: "", count: max(0, d.summary.rules.count - d.instructions.count)))), id: \.0.ruleId) { rule, instruction in
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(rule.name).font(.callout.weight(.medium))
+                                    HStack {
+                                        Text(rule.name).font(.callout.weight(.medium))
+                                        Spacer()
+                                        if let r = appliedRules.first(where: { $0.id == rule.ruleId }) {
+                                            Menu { CopyRuleItems(rule: r) { copyNotice = $0 } } label: { Image(systemName: "doc.on.doc") }
+                                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                                                .help("Copy this rule, as the session ran it, into a profile or as JSON")
+                                        }
+                                    }
                                     if !instruction.isEmpty {
                                         Text(instruction.replacingOccurrences(of: "[\(rule.name)] ", with: "")).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                             }
+                            if let copyNotice { Text(copyNotice).font(.caption).foregroundStyle(.secondary) }
                         }
                     }
                     if !d.attempts.isEmpty {
@@ -1075,6 +1097,11 @@ struct DecisionDetailView: View {
             }
         }
         .task(id: model.eventTick) { detail = await model.perform { try await $0.decision(toolUseId) } }
+        .task(id: detail?.summary.sessionId) {
+            copyNotice = nil
+            guard let sid = detail?.summary.sessionId, detail?.summary.rules.isEmpty == false else { return appliedRules = [] }
+            appliedRules = await model.perform { try await $0.sessionRules(sid) } ?? []
+        }
         .sheet(isPresented: $showPlayground) { PlaygroundSheet(toolUseId: toolUseId) }
     }
 

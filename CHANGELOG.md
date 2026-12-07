@@ -7,6 +7,7 @@ Release notes are generated from this file. Add changes under **Unreleased**;
 
 ### New
 - **Copy rules.** Each rule in the profile editor has **Duplicate** (a copy right after it, switched off until you edit and switch it on), **Copy to Profile** and **Copy as JSON**; **Paste Rule** adds a copied rule to any profile. Copies get their own id and a free name. CLI: `diorama profiles copy-rule <profile> <rule> [--to <profile>] [--name …] [--on] [--json]`, and `--file rule.json` to add one.
+- **Copy rules from a session.** **Copy Rule** in a session's header, and a copy button on each rule in a tool result's audit record, copy a rule as the session ran it (from its profile version) or its session prompt into a profile, or as JSON. A session prompt becomes a rule named "Session prompt (<session>)". CLI: `diorama session copy-rule <session> <rule|session-prompt> --to <profile>` or `--json`.
 
 ## 1.11.0 — 2026-11-10
 

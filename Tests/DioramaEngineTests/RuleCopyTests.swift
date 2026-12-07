@@ -65,4 +65,21 @@ import Testing
         }
         #expect(throws: RuleCopy.LookupError.self) { try RuleCopy.decodeRule(Data("hello".utf8)) }
     }
+
+    @Test func sessionRulesAreTheVersionsRulesThenThePromptNamedAfterTheSession() throws {
+        let version = Profile(name: "Docs", rules: [rule("A", id: "a")])
+        let prompt = SessionPrompt(text: "Claude should think v2 is deprecated", tools: ["WebSearch"], model: "claude-opus-5-5")
+        let rules = RuleCopy.sessionRules(profileVersion: version, prompt: prompt, sessionName: "fix docs")
+        #expect(rules.map(\.id) == ["a", "session-prompt"])
+        let p = rules[1]
+        #expect(p.name == "Session prompt (fix docs)")
+        #expect(p.instructions == prompt.text && p.match.tools == ["WebSearch"] && p.model == "claude-opus-5-5")
+        #expect(try RuleCopy.find("session-prompt", in: Profile(name: "S", rules: rules)).id == "session-prompt")
+        #expect(RuleCopy.sessionRules(profileVersion: nil, prompt: prompt, sessionName: " ").map(\.name) == ["Session prompt"])
+        #expect(RuleCopy.sessionRules(profileVersion: nil, prompt: nil, sessionName: "x").isEmpty)
+        // Copied into a profile, the prompt becomes an ordinary rule with its own id.
+        var target = Profile(name: "Team")
+        let copy = RuleCopy.append(p, to: &target)
+        #expect(copy.id != "session-prompt" && copy.name == p.name && copy.instructions == p.instructions)
+    }
 }

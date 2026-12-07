@@ -213,6 +213,18 @@ public struct ControlClient: Sendable {
     public func sessionTags() async throws -> [String] { try await request("GET", "session-tags") }
     public func createSession(_ spec: SessionSpec) async throws -> SessionLaunch { try await request("POST", "sessions", body: spec) }
     public func session(_ id: String) async throws -> SessionInfo { try await request("GET", "sessions/\(id)") }
+    /// The rules a session ran with (its pinned profile version's rules, then its session prompt as a
+    /// rule with id `session-prompt`), for copying into a profile.
+    public func sessionRules(_ id: String) async throws -> [Rule] {
+        try await sessionRules(session(id))
+    }
+    public func sessionRules(_ s: SessionInfo) async throws -> [Rule] {
+        var version: Profile?
+        if let pid = s.profileId, let vid = s.profileVersionId {
+            version = try await profile(pid).versions.first { $0.id == vid }?.profile
+        }
+        return RuleCopy.sessionRules(profileVersion: version, prompt: s.prompt, sessionName: s.name)
+    }
     public func endSession(_ id: String) async throws -> SessionInfo { try await request("POST", "sessions/\(id)/end") }
     /// Pauses or resumes steering for one session.
     public func setPaused(_ id: String, _ paused: Bool) async throws -> SessionInfo { try await request("POST", "sessions/\(id)/\(paused ? "pause" : "resume")") }

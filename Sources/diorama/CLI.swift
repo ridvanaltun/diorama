@@ -332,7 +332,7 @@ struct Sessions: AsyncParsableCommand {
 }
 
 struct Session: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Inspect a session.", subcommands: [Show.self, Decision.self, Watch.self, End.self, Pause.self, Resume.self, WhatIf.self, ToExperiment.self, Report.self, Note.self, Tag.self, Rename.self, Compare.self, Archive.self, Unarchive.self, RuleSwitch.self, AuditBundleCommand.self])
+    static let configuration = CommandConfiguration(abstract: "Inspect a session.", subcommands: [Show.self, Decision.self, Watch.self, End.self, Pause.self, Resume.self, WhatIf.self, ToExperiment.self, Report.self, Note.self, Tag.self, Rename.self, Compare.self, Archive.self, Unarchive.self, RuleSwitch.self, CopyRule.self, AuditBundleCommand.self])
 
     struct Show: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Show a session's timeline.")
@@ -473,6 +473,40 @@ struct Session: AsyncParsableCommand {
             let s = try await global.client().setSessionRule(id, rule: rule, enabled: on)
             let n = s.disabledRules?.count ?? 0
             print((on ? "✓ Switched back on" : "⏸ Switched off") + " in “\(s.name)”." + (n > 0 ? " \(n) rule(s) off in this session." : ""))
+        }
+    }
+
+    struct CopyRule: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "copy-rule",
+            abstract: "Copy a rule this session ran with (or its session prompt) into a profile, or print it as JSON.",
+            discussion: """
+                  diorama session copy-rule ses_abc "Rename domain" --to "Team docs"
+                  diorama session copy-rule ses_abc session-prompt --to "Docs steer" --name "Deprecate v2"
+                  diorama session copy-rule ses_abc session-prompt --json > rule.json
+                The rule is taken from the profile version the session used, not the profile's current
+                version. The session prompt becomes an ordinary rule. The session itself doesn't change.
+                """)
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Session id.") var id: String
+        @Argument(help: "Rule name or id, or session-prompt.") var rule: String
+        @Option(help: "Copy into this profile (id or name).") var to: String?
+        @Option(help: "Name for the copy.") var name: String?
+        @Flag(help: "Print the rule as JSON instead of copying it.") var json = false
+        func run() async throws {
+            guard (to != nil) != json else { throw ValidationError("give --to <profile> or --json") }
+            let c = try await global.client()
+            let s = try await c.session(id)
+            let rules = try await c.sessionRules(s)
+            guard !rules.isEmpty else { throw ValidationError("“\(s.name)” ran with no rules and no session prompt") }
+            let original = try RuleCopy.find(rule, in: Profile(name: s.name, rules: rules))
+            if json { return try printJSON(original) }
+            guard let to else { return }
+            var target = try await c.profile(to).current.profile
+            let copy = RuleCopy.append(original, to: &target, name: name)
+            let d = try await c.updateProfile(to, target)
+            print("✓ Copied to '\(d.current.profile.name)' as “\(copy.name)”\(copy.enabled ? "" : ", switched off like the original,") (now v\(d.current.number)). Start a new session to use it.")
+            if let f = d.syncedFile { print("  ! That profile is synced from \(f): a change to the file replaces it.") }
         }
     }
 
@@ -815,7 +849,7 @@ struct Profiles: AsyncParsableCommand {
                 var target = try await c.profile(to).current.profile
                 let copy = RuleCopy.append(original, to: &target, name: name)
                 let d = try await c.updateProfile(to, target)
-                print("✓ Copied to '\(d.current.profile.name)' as “\(copy.name)” (now v\(d.current.number)).")
+                print("✓ Copied to '\(d.current.profile.name)' as “\(copy.name)”\(copy.enabled ? "" : ", switched off like the original,") (now v\(d.current.number)).")
                 if let f = d.syncedFile { print("  ! That profile is synced from \(f): a change to the file replaces it.") }
             } else {
                 guard let copy = RuleCopy.duplicate(ruleId: original.id, in: &source, name: name) else { return }

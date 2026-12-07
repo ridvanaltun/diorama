@@ -7,10 +7,11 @@ This file is kept current while work is in progress, so that progress survives r
 | # | Item | State |
 |---|---|---|
 | 1 | `RuleCopy` in DioramaCore: new id, free name, duplicate switched off, lookup by id or name, JSON decode | ✅ `RuleCopyTests` |
-| 2 | App: per-rule **Duplicate**, **Copy to Profile**, **Copy as JSON**; **Paste Rule** | ✅ Builds; not checked by hand in the running app |
+| 2 | App: per-rule **Duplicate**, **Copy to Profile**, **Copy as JSON**; **Paste Rule** | ✅ Tried in a test copy of the app |
 | 3 | CLI: `diorama profiles copy-rule` (`--to`, `--name`, `--on`, `--json`, `--file`) | ✅ |
 | 4 | Docs: user guide "Copying rules" | ✅ |
-| — | Later, maybe: "derived from" lineage, copy from an audit record, duplicate profiles, MCP tool | Not started |
+| 5 | Copy from a session: header **Copy Rule**, audit-record copy buttons, `diorama session copy-rule`; session prompt → rule | ✅ `RuleCopyTests`, CLI checked end to end |
+| — | Later, maybe: "derived from" lineage, duplicate profiles, MCP tool | Not started |
 
 ## Archiving, purging and duplicating (2026-11-10, v1.11.0)
 

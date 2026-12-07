@@ -44,6 +44,22 @@ public enum RuleCopy {
         return copy
     }
 
+    /// The id a session's prompt has among its rules (as in `diorama session rule … session-prompt`).
+    public static let sessionPromptId = "session-prompt"
+
+    /// The rules a session ran with: its profile version's rules, in order, then its session prompt
+    /// as a rule named after the session ("Session prompt (fix docs)"), so a copy says where it came from.
+    public static func sessionRules(profileVersion: Profile?, prompt: SessionPrompt?, sessionName: String) -> [Rule] {
+        var rules = profileVersion?.rules ?? []
+        if let prompt {
+            var r = prompt.asRule(id: sessionPromptId)
+            let name = sessionName.trimmingCharacters(in: .whitespaces)
+            r.name = name.isEmpty ? "Session prompt" : "Session prompt (\(name))"
+            rules.append(r)
+        }
+        return rules
+    }
+
     /// The rule named by id, or else by name (case-insensitive). Throws when nothing or more than one rule matches.
     public static func find(_ idOrName: String, in profile: Profile) throws -> Rule {
         if let r = profile.rules.first(where: { $0.id == idOrName }) { return r }

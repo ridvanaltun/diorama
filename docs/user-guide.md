@@ -326,6 +326,14 @@ diorama profiles copy-rule "Team docs" --file rule.json
 
 The rule can be named by id or by name; when two rules share a name, use the id (`diorama profiles show` lists them).
 
+**From a session.** **Copy Rule** in a session's header lists the rules the session ran with, then its session prompt; each has **Copy to Profile** and **Copy as JSON**. In a tool result's audit record, the copy button next to each rule under **Rules that applied** does the same. The rule is taken from the profile version the session used, even if the profile has changed since. A session prompt becomes an ordinary rule named after the session, for example "Session prompt (fix docs)", with the prompt's tools, model and task-context setting. The session itself doesn't change: start a new session to use the copy.
+
+```bash
+diorama session copy-rule ses_abc "Rename domain" --to "Team docs"
+diorama session copy-rule ses_abc session-prompt --to "Docs steer" --name "Deprecate v2"
+diorama session copy-rule ses_abc session-prompt --json > rule.json
+```
+
 ### Archiving profiles
 
 Right-click a profile and choose **Archive…** (or use **Archive** in the Profiles toolbar) to hide one you no longer use. It leaves the list and every profile picker, and its name can be used again. Nothing is deleted: its versions stay, so past sessions, decisions, rule usage, experiment results and anything that refers to it by id or version id (`prof_…`, `pv_…`) keep working.
