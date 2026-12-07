@@ -71,7 +71,8 @@ There is no official Anthropic SDK for Swift. The rewrite provider therefore cal
    - `ANTHROPIC_BASE_URL=http://127.0.0.1:47821/s/<token>`. The proof of concept confirmed that Claude Code keeps the path prefix.
    - `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`, which makes Claude Code label each request as main, subagent, auxiliary, compaction and so on.
    - `--settings '{"env":{...}}'` with the same variables, so that an `env` block in the user's `~/.claude/settings.json` can't silently override them. A contract test verifies this.
-   - With lockdown on, `"permissions":{"deny":["Bash(curl:*)",…]}` in the same `--settings` JSON. A contract test verifies that Claude Code refuses the call with an `is_error` tool result.
+   - With lockdown on, `"permissions":{"deny":["Bash(curl:*)",…]}` in the same `--settings` JSON (browser lockdown adds `mcp__claude-in-chrome` and the other usual browser servers). A contract test verifies that Claude Code refuses the call with an `is_error` tool result.
+   - Browser lockdown also adds a `PreToolUse` hook (as input rules do), which refuses any tool whose name marks it as a browser and shell commands that open one (D53).
 5. The app's **New Session** button runs the same command in Terminal.app through a temporary `.command` file, and also offers *Copy command*.
 
 `diorama doctor` checks: the Claude Code version against the tested range, settings that override `ANTHROPIC_BASE_URL`, daemon health, port availability, whether an API key is in the Keychain, and connectivity to the API.

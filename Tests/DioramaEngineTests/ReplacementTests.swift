@@ -55,4 +55,44 @@ import Testing
             #expect(l.blockedProgram(in: cmd) == nil, "\(cmd)")
         }
     }
+
+    @Test func browserLockdownFindsBrowsersInTheShell() {
+        let l = LockdownPreset.browser
+        for (cmd, program) in [
+            ("open https://example.com", "open"), ("cd x && open -a Safari index.html", "open"), ("open -a \"Google Chrome\" http://x", "open"),
+            ("open -b com.google.Chrome page.html", "open"), ("xdg-open https://x", "xdg-open"),
+            ("osascript -e 'tell application \"Safari\" to open location \"https://x\"'", "osascript"),
+            ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless --dump-dom https://x", "Google Chrome"),
+            ("chromium --headless --dump-dom https://x", "chromium"), ("npx playwright screenshot https://x out.png", "playwright"),
+            ("npx -p playwright playwright open x", "playwright"), ("sudo -u me firefox https://x", "firefox"), ("bash -c 'open https://x'", "open"),
+        ] {
+            #expect(l.blockedProgram(in: cmd) == program, "\(cmd)")
+        }
+        for cmd in ["open .", "open README.md", "open -a Finder .", "osascript -e 'display notification \"done\"'", "ls /Applications/Google Chrome.app",
+                    "grep chrome notes.txt", "npx tsc", "curl https://x", "echo https://x"] {
+            #expect(l.blockedProgram(in: cmd) == nil, "\(cmd)")
+        }
+        // `all` blocks both kinds; `network` doesn't touch browsers.
+        #expect(LockdownPreset.all.blockedProgram(in: "curl x") == "curl")
+        #expect(LockdownPreset.all.blockedProgram(in: "open https://x") == "open")
+        #expect(LockdownPreset.network.blockedProgram(in: "open https://x") == nil)
+    }
+
+    @Test func browserLockdownFindsBrowserMCPTools() {
+        for tool in ["mcp__claude-in-chrome__navigate", "mcp__Claude_Browser__computer", "mcp__playwright__browser_navigate",
+                     "mcp__plugin_playwright_playwright__browser_click", "mcp__puppeteer__puppeteer_screenshot", "mcp__chrome-devtools__new_page",
+                     "mcp__remote-devices__Claude_Browser__navigate"] {
+            #expect(LockdownPreset.browser.blockedTool(tool) == tool, "\(tool)")
+            #expect(LockdownPreset.all.blockedTool(tool) == tool, "\(tool)")
+            #expect(LockdownPreset.network.blockedTool(tool) == nil, "\(tool)")
+        }
+        for tool in ["WebFetch", "Bash", "mcp__github__search_code", "mcp__chromadb__query", "mcp__claude-artifacts__publish_version", "Read"] {
+            #expect(LockdownPreset.browser.blockedTool(tool) == nil, "\(tool)")
+        }
+        #expect(LockdownPreset.browser.disallowedTools.contains("mcp__claude-in-chrome"))
+        #expect(!LockdownPreset.browser.disallowedTools.contains("Bash(curl:*)"))
+        #expect(Set(LockdownPreset.all.disallowedTools) == Set(LockdownPreset.network.disallowedTools + LockdownPreset.browser.disallowedTools))
+        // Stored and passed by raw value, so existing values keep working.
+        #expect(LockdownPreset(rawValue: "network") == .network && LockdownPreset(rawValue: "all") == .all)
+    }
 }

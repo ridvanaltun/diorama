@@ -129,9 +129,12 @@ public enum OpenCodeLaunch {
 }
 
 extension LockdownPreset {
-    /// OpenCode permission rules that deny the preset's network programs in the shell tool.
-    /// OpenCode's shell scanner checks every subcommand of a compound command against them.
+    /// OpenCode permission rules that deny the preset's programs in the shell tool (and, for
+    /// browsers, `open` with a web address). OpenCode's shell scanner checks every subcommand of a
+    /// compound command against them. Browser MCP tools aren't covered here.
     public var openCodePermissions: [[String: String]] {
-        blockedPrograms.sorted().map { ["action": "shell", "resource": "\($0) *", "effect": "deny"] }
+        var programs = blockedPrograms.sorted().map { "\($0) *" }
+        if blocksBrowser { programs += ["open http*", "xdg-open http*"] }
+        return programs.map { ["action": "shell", "resource": $0, "effect": "deny"] }
     }
 }

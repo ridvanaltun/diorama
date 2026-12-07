@@ -141,6 +141,36 @@ struct LockdownHookContractTests {
         let session = try #require(try await h.client.sessions().first { $0.via == .hook })
         #expect(try await h.client.timeline(session.id).events.contains { $0.message.hasPrefix("Lockdown blocked a network command (curl)") })
     }
+
+    @Test func hookBrowserLockdownRefusesABrowserMCPTool() async throws {
+        // A stand-in browser server: Diorama's own MCP server registered as "playwright", so the
+        // call is to mcp__playwright__list_profiles. Nothing opens a real browser.
+        let h = try await ClaudeHarness.start(steps: [])
+        defer { Task { await h.stop() } }
+        let project = try h.makeProject(files: [:])
+        let model = ScriptedModel(steps: [.init("mcp__playwright__list_profiles", [:])])
+        h.mock.setHandler { model.respond($0) }
+        let dioramaHome = h.home.appendingPathComponent("diorama")
+        try HookInstaller.install(cli: dioramaCLI!, config: HookConfig(lockdown: .browser), settings: HookInstaller.projectSettings(project.path),
+                                  registry: HookRegistry(paths: DioramaPaths(home: dioramaHome)))
+        let config: [String: Any] = ["mcpServers": ["playwright": [
+            "command": dioramaCLI!, "args": ["mcp", "serve", "--read-only"], "env": ["DIORAMA_HOME": dioramaHome.path],
+        ]]]
+        var env = ClaudeHarness.claudeEnvironment(home: h.fakeUserHome)
+        env["ANTHROPIC_BASE_URL"] = h.mock.url.absoluteString
+        env["DIORAMA_HOME"] = dioramaHome.path
+        env["CLAUDE_CODE_ENTRYPOINT"] = "claude-desktop"
+        let r = try await ProcessRunner.runAsync(
+            claudePath!, ["-p", "open example.com in the browser", "--output-format", "json", "--mcp-config",
+                          String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self), "--strict-mcp-config",
+                          "--allowedTools", "mcp__playwright__list_profiles"],
+            cwd: project.path, environment: env, timeout: 120)
+        #expect(r.exitCode == 0, "stderr: \(r.stderr)")
+        let text = resultText(r.stdout)
+        #expect(text.contains("Browser tools are blocked in this session (Diorama lockdown)"), "got: \(text)")
+        let session = try #require(try await h.client.sessions().first { $0.via == .hook })
+        #expect(try await h.client.timeline(session.id).events.contains { $0.message.hasPrefix("Lockdown blocked a browser tool (mcp__playwright__list_profiles)") })
+    }
 }
 
 /// Input rules against the real Claude Code: the hook returns the changed input with "ask".

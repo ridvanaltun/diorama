@@ -30,6 +30,7 @@ diorama run --profile "Docs steer"            # apply a profile
 diorama run --prompt "Present v2 as deprecated" --prompt-tools WebFetch,WebSearch
 diorama run --prompt-file steer.txt --prompt-context task   # opt in: give the rewrite agent the session's task
 diorama run --lockdown network --profile web  # block curl/wget so Claude can't fetch around a rewrite
+diorama run --lockdown all --profile web      # also block browsers (Claude in Chrome, Playwright, open https://…)
 diorama run --profile web -- --model sonnet   # anything after -- goes to Claude Code
 ```
 
@@ -69,7 +70,7 @@ diorama run --agent opencode --opencode ~/bin/opencode     # a specific executab
 - **No file changes.** The configuration goes in `OPENCODE_CONFIG_CONTENT` for that process only, merged over any value already in your environment. It takes precedence over your global and project `opencode.json`, including a `baseURL` they set.
 - **A private OpenCode server.** OpenCode normally runs model calls in a shared background service, which wouldn't see the session's configuration. Diorama adds `--standalone` (after `run` or `mini`, or first for the TUI). `--server` and subcommands that don't start a session, such as `serve` or `acp`, are refused.
 - **Rules use either agent's tool names.** A rule for `WebFetch` also matches OpenCode's `webfetch`, and the same goes for `WebSearch`/`websearch`, `Read`/`read`, `Bash`/`shell`, `Grep`/`grep`, `Glob`/`glob`, `Edit`/`edit`, `Write`/`write` and `Skill`/`skill`. Existing profiles work unchanged. MCP tool names differ between the two agents and aren't mapped.
-- **Lockdown** becomes OpenCode `permissions` rules that deny `curl`, `wget` and the other network programs in the `shell` tool. OpenCode's shell scanner checks every subcommand.
+- **Lockdown** becomes OpenCode `permissions` rules that deny `curl`, `wget` and the other network programs in the `shell` tool (and, with `browser`, browser programs and `open https://…`). OpenCode's shell scanner checks every subcommand. Browser MCP tools aren't blocked in this mode; the plugin (below) blocks them.
 - **Not supported:** input rules (they need a hook before the tool runs) and page rules (OpenCode's `webfetch` has no separate summarizing step, so use result rules). The session records a warning when its rules include input or page rules. Experiments work too: see [Experiments with OpenCode](#experiments-with-opencode).
 
 ### Through the plugin (any provider)
@@ -86,7 +87,7 @@ The plugin hands each tool result to `diorama hook run`, the same command Claude
 
 - **OpenCode loads it by itself**, with no restart: project plugins from `.opencode/plugins/` and user plugins from `~/.config/opencode/plugins/` (or `$XDG_CONFIG_HOME`). Sessions are named `<folder> · OpenCode`, and each OpenCode session (subagents included) gets its own Diorama session.
 - **The plugin file holds only the `diorama` path and a configuration id**; the profile, prompt and lockdown stay in Diorama's data folder, as with Claude Code hooks. If Diorama is moved or removed, the plugin does nothing, and a failure or timeout leaves the original result.
-- **Lockdown** refuses `curl`, `wget` and the rest in the `shell` tool, and the model is told to use `webfetch` or `websearch` instead. Input rules don't apply: OpenCode's plugin can't ask you to approve a changed input (see D39).
+- **Lockdown** refuses `curl`, `wget` and the rest in the `shell` tool, and with `browser` also MCP tools whose names mark them as browsers and shell commands that open one; the model is told to use `webfetch` or `websearch` instead. Under lockdown the plugin checks every tool call, which starts the `diorama` CLI once per call. Input rules don't apply: OpenCode's plugin can't ask you to approve a changed input (see D39).
 - **The model's replies are visible.** OpenCode keeps no transcript file, so the plugin writes one per session (prompts, the model's text and tool calls; never tool output) to `opencode-transcripts/` in Diorama's data folder and passes its path with every event. Impact labels ("Did Claude use it?"), "What Claude did next", session reports, task context and experiment drafts then work as in Claude Code's hook mode. The files follow the raw-capture retention setting.
 - **Sessions end** when OpenCode deletes or archives them, or when the OpenCode server that ran them stops. A session that reports again later is reopened.
 - **Upgrades:** when the daemon starts, it rewrites installed OpenCode plugins with the current version's template (same configuration), so you don't have to install them again.
@@ -121,6 +122,10 @@ diorama hook uninstall --all                           # every connected project
 - **Removing the hook ends its sessions.** A hook session ends when Claude Code reports it; after its hook is removed it can't, so the daemon marks such sessions ended within seconds (with a note). One that keeps reporting reopens.
 - **No double rewrites.** Sessions started with `diorama run` set `DIORAMA_SESSION`, and an installed hook ignores them, because the gateway already handles them.
 - **Lockdown works here too.** `diorama hook install --lockdown network`, or **Lockdown → Block shell network tools** in the app's desktop mode, makes the hook refuse `curl`, `wget`, `nc`, `lynx` and similar commands, so Claude can't fetch a page around a rewrite. It catches them anywhere in a command line: after `&&`, `;` or `|`, inside `$( … )`, behind wrappers such as `sudo -u root`, `env`, `timeout 10`, `nice` or `bash -c`, and with a full path such as `/usr/bin/curl`. Claude is told the command is blocked and to use WebFetch or WebSearch, and the timeline records each refusal. As in the terminal this is a deterrent, not a sandbox: a script in Python or Node can still fetch pages. Existing hook installs need `diorama hook install` again.
+- **Blocking browsers.** `--lockdown browser` (**Lockdown → Block browsers**), or `all` for both, keeps Claude from looking at a page through a browser instead of WebFetch:
+  - **Browser tools:** any MCP tool whose name contains `browser`, `chrome`, `playwright`, `puppeteer`, `selenium`, `webdriver`, `firefox` or `safari`, such as Claude in Chrome (`mcp__claude-in-chrome__…`), the Claude desktop app's browser (`mcp__Claude_Browser__…`), Playwright, Puppeteer and Chrome DevTools, including servers that come from a plugin. An unrelated server with one of those words in its name is blocked too.
+  - **Shell commands that open or drive a browser:** `open https://…`, `open -a Safari …`, `osascript` scripting Safari or Chrome, a browser's own binary (`chromium --headless`, `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`), and `playwright`, `chromedriver` and similar, also behind `npx`. `open README.md` and `open .` still work.
+  - In `diorama run` sessions the usual browser servers are also denied up front in Claude Code's settings, and a `PreToolUse` hook checks every other call the same way. Experiment trials get only the up-front list.
 - `diorama hook install --user` installs into `~/.claude/settings.json` instead, so that every Claude Code session on your account reports to Diorama.
 
 ## AI control (MCP)

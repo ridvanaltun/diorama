@@ -484,6 +484,20 @@ struct TimelineView: View {
     }
 }
 
+/// None, shell network tools, browsers, or both.
+struct LockdownPicker: View {
+    @Binding var lockdown: LockdownPreset
+
+    var body: some View {
+        Picker("Lockdown", selection: $lockdown) {
+            Text("None").tag(LockdownPreset.none)
+            Text("Block shell network tools").tag(LockdownPreset.network)
+            Text("Block browsers").tag(LockdownPreset.browser)
+            Text("Block both").tag(LockdownPreset.all)
+        }
+    }
+}
+
 /// Switch single rules off for one running session (the profile isn't changed).
 struct SessionRulesMenu: View {
     @Environment(AppModel.self) private var model
@@ -1353,21 +1367,16 @@ struct NewSessionSheet: View {
                 }
                 if mode == .desktop {
                     Section("Advanced") {
-                        Picker("Lockdown", selection: $lockdown) {
-                            Text("None").tag(LockdownPreset.none)
-                            Text("Block shell network tools").tag(LockdownPreset.network)
-                        }
-                        Text(installsPlugin
-                             ? "Refuses curl, wget and similar commands in OpenCode's shell tool, so the model can't fetch a page around a rewrite. Input rules don't apply in OpenCode."
-                             : "Refuses curl, wget and similar commands, so Claude can't fetch a page around a rewrite; Claude is told to use WebFetch instead.")
+                        LockdownPicker(lockdown: $lockdown)
+                        Text(FormLogic.lockdownHelp(lockdown, openCode: installsPlugin))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if mode == .terminal {
                     Section("Advanced") {
-                        Picker("Lockdown", selection: $lockdown) {
-                            Text("None").tag(LockdownPreset.none)
-                            Text("Block shell network tools").tag(LockdownPreset.network)
+                        LockdownPicker(lockdown: $lockdown)
+                        if lockdown != .none {
+                            Text(FormLogic.lockdownHelp(lockdown, openCode: agent == .opencode)).font(.caption).foregroundStyle(.secondary)
                         }
                         TextField(agent == .opencode ? "Extra OpenCode arguments" : "Extra Claude Code arguments", text: $claudeArgs,
                                   prompt: Text(agent == .opencode ? "e.g. run -m anthropic/claude-sonnet-4-5 \"task\"" : "e.g. --model sonnet"))

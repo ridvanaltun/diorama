@@ -266,6 +266,18 @@ extension FormLogic {
 
     static func uniqueName(_ name: String, _ taken: Set<String>) -> String { RuleCopy.uniqueName(name, taken) }
 
+    /// What a lockdown choice refuses, under its picker.
+    static func lockdownHelp(_ l: LockdownPreset, openCode: Bool) -> String {
+        let model = openCode ? "the model" : "Claude"
+        let tools = openCode ? "webfetch or websearch" : "WebFetch or WebSearch"
+        var parts: [String] = []
+        if l.blocksNetwork { parts.append("curl, wget and similar commands") }
+        if l.blocksBrowser { parts.append("browser tools (Claude in Chrome, Playwright, …) and commands that open a browser") }
+        guard !parts.isEmpty else { return "\(model.prefix(1).uppercased() + model.dropFirst()) can use any tool." }
+        return "Refuses " + parts.joined(separator: ", and ") + ", so \(model) can't see a page around a rewrite; it's told to use \(tools) instead."
+            + (openCode ? " Input rules don't apply in OpenCode." : "")
+    }
+
     static func exportFileName(_ profileName: String) -> String {
         let safe = profileName.map { "/:\\".contains($0) ? "-" : $0 }
         return "\(String(safe)).diorama-profile.json"

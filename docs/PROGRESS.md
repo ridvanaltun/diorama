@@ -2,6 +2,15 @@
 
 This file is kept current while work is in progress, so that progress survives restarts and context limits.
 
+## Browser lockdown (2026-12-08, Unreleased)
+
+| # | Item | State |
+|---|---|---|
+| 1 | `LockdownPreset.browser` and `.all` (D53): browser MCP tools by name words, shell commands that open a browser | ✅ `LockdownMatcherTests` |
+| 2 | Enforcement: hook mode, `diorama run` (deny list + PreToolUse hook), OpenCode plugin (every call under lockdown), OpenCode gateway (shell rules) | ✅ `BrowserLockdownTests`; real Claude Code: settings accepted, hook refuses a browser MCP tool |
+| 3 | App picker, CLI flags, MCP schema, docs | ✅ App picker not checked by hand |
+| — | OpenCode gateway: browser MCP tools (permission action names unverified) | Not started |
+
 ## Copying rules (2026-12-08, v1.12.0)
 
 | # | Item | State |

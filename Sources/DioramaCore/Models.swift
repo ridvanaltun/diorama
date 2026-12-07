@@ -484,20 +484,90 @@ public enum LockdownPreset: String, Codable, Sendable, CaseIterable {
     case none
     /// Blocks shell network tools that let Claude bypass rewritten web results.
     case network
+    /// Blocks browsers: browser MCP tools (Claude in Chrome, Playwright, …) and opening or driving
+    /// a browser from the shell, which would show Claude a page Diorama never saw.
+    case browser
+    /// Both `network` and `browser`.
+    case all
 
-    public var disallowedTools: [String] {
+    public var blocksNetwork: Bool { self == .network || self == .all }
+    public var blocksBrowser: Bool { self == .browser || self == .all }
+
+    /// What the preset blocks, for lists and messages.
+    public var summary: String {
         switch self {
-        case .none: return []
-        case .network:
-            return ["Bash(curl:*)", "Bash(wget:*)", "Bash(http:*)", "Bash(nc:*)", "Bash(lynx:*)", "Bash(links:*)"]
+        case .none: "nothing"
+        case .network: "shell network tools"
+        case .browser: "browsers"
+        case .all: "shell network tools and browsers"
         }
+    }
+
+    /// Claude Code permission deny rules (`--settings`). Browser MCP servers are denied by their
+    /// usual names; others are caught by the PreToolUse hook (`blockedTool`).
+    public var disallowedTools: [String] {
+        var deny: [String] = []
+        if blocksNetwork { deny += ["Bash(curl:*)", "Bash(wget:*)", "Bash(http:*)", "Bash(nc:*)", "Bash(lynx:*)", "Bash(links:*)"] }
+        if blocksBrowser { deny += Self.browserServers.map { "mcp__" + $0 } }
+        return deny
     }
 
     /// Programs the preset blocks.
     public var blockedPrograms: Set<String> {
-        switch self {
-        case .none: return []
-        case .network: return ["curl", "wget", "http", "https", "nc", "ncat", "lynx", "links", "w3m", "aria2c", "xh"]
+        var programs: Set<String> = []
+        if blocksNetwork { programs.formUnion(["curl", "wget", "http", "https", "nc", "ncat", "lynx", "links", "w3m", "aria2c", "xh"]) }
+        if blocksBrowser { programs.formUnion(Self.browserPrograms) }
+        return programs
+    }
+
+    /// MCP servers that are browsers under their usual names (denied up front in `diorama run`).
+    public static let browserServers = ["claude-in-chrome", "Claude_Browser", "playwright", "puppeteer", "chrome-devtools", "browsermcp", "browserbase", "browser-use", "selenium"]
+    /// Words that mark an MCP tool as a browser tool when they appear in its name, whatever the
+    /// server is called (plugin servers are named `mcp__plugin_<plugin>_<server>__…`).
+    static let browserToolWords = ["browser", "chrome", "playwright", "puppeteer", "selenium", "webdriver", "firefox", "safari"]
+    /// Browsers and browser automation run as programs.
+    static let browserPrograms: Set<String> = [
+        "google-chrome", "google-chrome-stable", "chrome", "chromium", "chromium-browser", "firefox", "safaridriver", "chromedriver",
+        "geckodriver", "msedgedriver", "playwright", "puppeteer", "agent-browser", "browser-use", "lighthouse", "shot-scraper",
+    ]
+    /// macOS browser apps, matched in a path such as "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".
+    static let browserApps = ["google chrome", "chromium", "firefox", "safari", "microsoft edge", "brave browser", "arc", "opera", "vivaldi", "orion"]
+
+    /// The browser tool a call names, if the preset blocks browsers and `toolName` is an MCP tool
+    /// whose name marks it as one ("mcp__claude-in-chrome__navigate", "mcp__plugin_x_playwright__browser_click").
+    /// `anyTool`: also tools without the `mcp__` prefix (OpenCode names MCP tools `<server>_<tool>`;
+    /// none of its built-in tools contains those words).
+    public func blockedTool(_ toolName: String, anyTool: Bool = false) -> String? {
+        guard blocksBrowser else { return nil }
+        let lower = toolName.lowercased()
+        guard anyTool || lower.hasPrefix("mcp__") else { return nil }
+        return Self.browserToolWords.contains { lower.contains($0) } ? toolName : nil
+    }
+
+    /// What one simple shell command (program first) runs when it opens or drives a browser: `open`
+    /// with a web address or a browser app, `osascript` scripting a browser, or a browser app's
+    /// binary (named by its app, "Google Chrome"). Nil otherwise.
+    static func opensBrowser(program: String, words: [String], part: String) -> String? {
+        let lower = part.lowercased()
+        // Running the binary inside a browser app ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless");
+        // the path's spaces split it into several words, so look at the text from the program on.
+        if let first = words.first, first.hasPrefix("/") || first.hasPrefix("~"),
+           let start = lower.range(of: first.lowercased()) {
+            let rest = lower[start.lowerBound...]
+            if let app = browserApps.first(where: { app in ["/applications/", "~/applications/"].contains { rest.hasPrefix("\($0)\(app).app/contents/macos/") } }) {
+                return app.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+            }
+        }
+        switch program {
+        case "open", "xdg-open":
+            let opens = words.contains { $0.hasPrefix("http://") || $0.hasPrefix("https://") || $0.hasPrefix("www.") }
+                || browserApps.contains { app in lower.contains("-a \(app)") || lower.contains("-a \"\(app)") || lower.contains("-a '\(app)") }
+                || lower.contains("-b com.google.chrome") || lower.contains("-b com.apple.safari") || lower.contains("-b org.mozilla.firefox")
+            return opens ? program : nil
+        case "osascript":
+            return ["safari", "google chrome", "chromium", "firefox", "microsoft edge", "brave browser", "open location"].contains { lower.contains($0) } ? program : nil
+        default:
+            return nil
         }
     }
 
@@ -515,6 +585,8 @@ public enum LockdownPreset: String, Codable, Sendable, CaseIterable {
             "chrt": [], "taskset": [], "caffeinate": ["-t", "-w"], "watch": ["-n", "--interval"], "unbuffer": [], "torsocks": [],
             "proxychains": ["-f"], "proxychains4": ["-f"],
             "sh": shell, "bash": shell, "zsh": shell, "dash": shell, "ksh": shell,
+            // Package runners: `npx playwright …` runs playwright.
+            "npx": ["-p", "--package", "-c", "--call"], "bunx": ["-p", "--package"], "pnpx": [],
         ]
     }()
 
@@ -525,6 +597,7 @@ public enum LockdownPreset: String, Codable, Sendable, CaseIterable {
     public func blockedProgram(in command: String) -> String? {
         let blocked = blockedPrograms
         guard !blocked.isEmpty else { return nil }
+        let browser = blocksBrowser
         var normalized = command
         for sep in ["&&", "||", ";", "|", "&", "$(", "`", "(", ")", "\n", "{", "}"] { normalized = normalized.replacingOccurrences(of: sep, with: "\n") }
         parts: for part in normalized.split(separator: "\n") {
@@ -534,6 +607,7 @@ public enum LockdownPreset: String, Codable, Sendable, CaseIterable {
             while i < words.count {
                 let program = (words[i] as NSString).lastPathComponent
                 if blocked.contains(program) { return program }
+                if browser, let opened = Self.opensBrowser(program: program, words: Array(words[i...]), part: String(part)) { return opened }
                 guard let takesArgument = Self.wrappers[program] else { continue parts }
                 i += 1
                 // Past the wrapper's options and their arguments, `env`'s assignments and numbers

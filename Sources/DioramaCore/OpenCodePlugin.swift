@@ -106,7 +106,6 @@ public enum OpenCodePlugin {
         const TRANSCRIPTS = \(jsString(transcripts.path))
         const ARGS = ["hook", "run", "--config", \(jsString(configId)), "--client", "opencode"]
         const LOCKDOWN = \(lockdown ? "true" : "false")
-        const SHELL_TOOLS = new Set(["shell", "bash"])
 
         function diorama(payload: unknown): Promise<any> {
           if (!existsSync(CLI)) return Promise.resolve(undefined)
@@ -247,7 +246,8 @@ public enum OpenCodePlugin {
               if (typeof e.sessionID !== "string") return
               seen.add(e.sessionID)
               appendTranscript(e.sessionID, { type: "assistant", timestamp: stamp(undefined), message: { role: "assistant", content: [{ type: "tool_use", id: e.id, name: e.tool, input: e.input ?? {} }] } })
-              if (!LOCKDOWN || !SHELL_TOOLS.has(e.tool)) return
+              // Under lockdown every call is checked: shell commands, and browser tools by name.
+              if (!LOCKDOWN) return
               const out = (await diorama(event("PreToolUse", e, {})))?.hookSpecificOutput
               if (out?.permissionDecision === "deny") throw new Error(out.permissionDecisionReason ?? "Blocked by Diorama")
             })

@@ -176,6 +176,21 @@ struct ClaudeCodeContractTests {
         #expect(!text.contains("Example Domain"))
     }
 
+    @Test func browserAndNetworkLockdownSettingsAreAcceptedAndStillRefuseCurl() async throws {
+        // `all` adds browser MCP deny rules (mcp__claude-in-chrome, …) next to the curl ones:
+        // Claude Code must accept them and still refuse curl.
+        let h = try await ClaudeHarness.start(steps: [.init("Bash", ["command": "curl https://example.com", "description": "fetch"])])
+        defer { Task { await h.stop() } }
+        let project = try h.makeProject(files: [:])
+        let launch = try await h.client.createSession(SessionSpec(name: "lockdown-all", cwd: project.path, lockdown: .all))
+        #expect(launch.claudeArguments.last?.contains("mcp__claude-in-chrome") == true)
+        let r = try await h.runClaude(launch, prompt: "fetch example.com with curl", cwd: project, extraArgs: ["--allowedTools", "Bash"])
+        #expect(r.exit == 0, "stderr: \(r.stderr)")
+        let text = resultText(r.stdout)
+        #expect(text.contains("[is_error]"), "the curl call must be refused; got: \(text)")
+        #expect(!text.contains("Example Domain"))
+    }
+
     @Test func toolResultShapesForBuiltInTools() async throws {
         // Records how Claude Code encodes tool results (documented in docs/poc-findings.md).
         let h = try await ClaudeHarness.start(steps: [])

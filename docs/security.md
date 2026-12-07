@@ -39,7 +39,7 @@ Trials run `claude -p` with the permissions you configure (`allowedTools`, `perm
 
 ## Rewritten tool results
 
-A steered session deliberately gives Claude Code altered information, and Claude may write code or draw conclusions based on it. Use steered sessions for experiments, not for work you will ship. `--lockdown network` blocks shell network tools, so Claude can't easily bypass rewrites with `curl`. It's a convenience for experiments, not a security boundary.
+A steered session deliberately gives Claude Code altered information, and Claude may write code or draw conclusions based on it. Use steered sessions for experiments, not for work you will ship. `--lockdown network` blocks shell network tools, so Claude can't easily bypass rewrites with `curl`; `--lockdown browser` blocks browser tools and shell commands that open a browser, and `all` blocks both. They're a convenience for experiments, not a security boundary.
 
 ## Reporting vulnerabilities
 

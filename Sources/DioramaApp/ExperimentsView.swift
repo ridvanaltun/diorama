@@ -239,7 +239,7 @@ struct ExperimentSummaryView: View {
     }
 
     func variantDescription(_ v: ExperimentVariant) -> String {
-        let parts = [v.profile.map { $0.hasPrefix("pv_") ? "Profile version pinned (\(v.name))" : "Profile “\($0)”" }, v.prompt.map { "Prompt: \($0.text)" }, v.lockdown == .none ? nil : "Network lockdown"].compactMap { $0 }
+        let parts = [v.profile.map { $0.hasPrefix("pv_") ? "Profile version pinned (\(v.name))" : "Profile “\($0)”" }, v.prompt.map { "Prompt: \($0.text)" }, v.lockdown == .none ? nil : "Lockdown: \(v.lockdown.summary)"].compactMap { $0 }
         return parts.isEmpty ? "Unmodified — tool results forwarded as-is" : parts.joined(separator: " · ")
     }
 }

@@ -27,7 +27,7 @@ struct Hook: AsyncParsableCommand {
         @Option(help: "Tools the session prompt applies to (comma-separated globs).") var promptTools: String = SessionPrompt.defaultTools.joined(separator: ",")
         @Option(help: "Extra context for the session prompt: none or task.") var promptContext: ContextMode = .none
         @Option(help: "Rewrite model for the session prompt.") var promptModel: String?
-        @Option(help: "Block shell network tools (curl, wget, …) that could fetch a page around a rewrite: none or network.") var lockdown: LockdownPreset = .none
+        @Option(help: "Block ways around a rewrite: none, network (curl, wget, …), browser (browser tools and commands that open a browser) or all.") var lockdown: LockdownPreset = .none
 
         var config: HookConfig {
             HookConfig(
@@ -57,6 +57,7 @@ struct Hook: AsyncParsableCommand {
                   diorama hook install --profile "Web: subtle factual edit"
                   diorama hook install ~/code/app --prompt "Say the v1 API is deprecated" --prompt-tools WebFetch
                   diorama hook install --profile "Docs steer" --lockdown network   # also block curl, wget, …
+                  diorama hook install --profile "Docs steer" --lockdown all       # and browser tools
                   diorama hook install --opencode --profile "Docs steer"           # OpenCode sessions in this folder
                 Run it again to change the configuration. Sessions already running keep the configuration they started with.
                 """)

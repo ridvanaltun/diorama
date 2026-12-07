@@ -249,12 +249,14 @@ public final class DioramaDaemon: @unchecked Sendable {
         // Input rules act before a tool runs, which only a PreToolUse hook can do: add one for this session.
         // Not for experiment trials, whose tool calls can't be approved interactively.
         let hasInputRules = (record.profileVersion?.profile.rules ?? []).contains { $0.enabled && $0.match.stage == .input } || spec.prompt?.stage == .input
-        if hasInputRules, spec.kind == .interactive {
+        // Browser lockdown checks every tool call by name and shell command, beyond the fixed deny list.
+        if hasInputRules || spec.lockdown.blocksBrowser, spec.kind == .interactive {
             if let cli = options.cliPath ?? Self.bundledCLI() {
                 let command = "'" + cli.replacingOccurrences(of: "'", with: "'\\''") + "' hook run"
                 settings["hooks"] = ["PreToolUse": [["matcher": "*", "hooks": [["type": "command", "command": command, "timeout": 180]]]]]
             } else {
-                store.addEvent(sessionId: record.id, kind: .warning, message: "Input rules can't apply: the diorama CLI wasn't found next to the daemon", refId: record.id)
+                store.addEvent(sessionId: record.id, kind: .warning, message: (hasInputRules ? "Input rules can't apply" : "Browser lockdown only covers the usual browser tools")
+                    + ": the diorama CLI wasn't found next to the daemon", refId: record.id)
             }
         }
         let json = String(decoding: try JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self)
@@ -777,6 +779,7 @@ public final class DioramaDaemon: @unchecked Sendable {
         // A `diorama run` session: the gateway handles its results; the hook only carries tool inputs.
         if let gid = e.dioramaSessionId {
             guard e.event == "PreToolUse", let session = try store.session(id: gid), session.kind == .interactive else { return HookReply() }
+            if let blocked = lockdownBlock(e, session: session) { return blocked }
             return await decideInput(e, session: session)
         }
         guard let session = try hookSession(e) else { return HookReply() }
@@ -802,15 +805,27 @@ public final class DioramaDaemon: @unchecked Sendable {
         }
     }
 
-    /// Lockdown in hook mode: refuse shell network commands that could fetch a page around a rewrite.
+    /// Lockdown before a tool runs (hook mode, and `diorama run` sessions that block browsers):
+    /// refuse shell network commands, browser tools and shell commands that open a browser, any
+    /// of which could show Claude a page around a rewrite.
     func lockdownBlock(_ e: HookEvent, session: SessionRecord) -> HookReply? {
-        guard session.lockdown != .none, e.toolName.map(ToolNames.isShell) == true, let input = e.toolInput,
-              let command = (try? JSONValue.parse(input))?["command"]?.stringValue,
-              let program = session.lockdown.blockedProgram(in: command)
-        else { return nil }
-        store.addEvent(sessionId: session.id, kind: .warning, message: "Lockdown blocked a network command (\(program)): \(String(command.prefix(160)))", refId: e.toolUseId)
+        let lockdown = session.lockdown
+        guard lockdown != .none, let tool = e.toolName else { return nil }
         let tools = e.isOpenCode ? "webfetch or websearch" : "WebFetch or WebSearch"
-        return HookReply(sessionId: session.id, deny: "Network commands like \(program) are blocked in this session (Diorama lockdown); use the \(tools) tools instead.")
+        if let blocked = lockdown.blockedTool(tool, anyTool: e.isOpenCode) {
+            store.addEvent(sessionId: session.id, kind: .warning, message: "Lockdown blocked a browser tool (\(blocked))", refId: e.toolUseId)
+            return HookReply(sessionId: session.id, deny: "Browser tools are blocked in this session (Diorama lockdown); use the \(tools) tools instead.")
+        }
+        guard ToolNames.isShell(tool), let input = e.toolInput,
+              let command = (try? JSONValue.parse(input))?["command"]?.stringValue,
+              let program = lockdown.blockedProgram(in: command)
+        else { return nil }
+        if LockdownPreset.network.blockedPrograms.contains(program), lockdown.blocksNetwork {
+            store.addEvent(sessionId: session.id, kind: .warning, message: "Lockdown blocked a network command (\(program)): \(String(command.prefix(160)))", refId: e.toolUseId)
+            return HookReply(sessionId: session.id, deny: "Network commands like \(program) are blocked in this session (Diorama lockdown); use the \(tools) tools instead.")
+        }
+        store.addEvent(sessionId: session.id, kind: .warning, message: "Lockdown blocked opening a browser (\(program)): \(String(command.prefix(160)))", refId: e.toolUseId)
+        return HookReply(sessionId: session.id, deny: "Opening or driving a browser (\(program)) is blocked in this session (Diorama lockdown); use the \(tools) tools instead.")
     }
 
     func decideInput(_ e: HookEvent, session: SessionRecord) async -> HookReply {

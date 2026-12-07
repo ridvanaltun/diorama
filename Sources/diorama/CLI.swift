@@ -113,7 +113,7 @@ struct Run: AsyncParsableCommand {
     @Option(help: "Extra context for the session prompt: none or task.") var promptContext: ContextMode = .none
     @Option(help: "Rewrite model for the session prompt (default: profile/global default).") var promptModel: String?
     @Option(help: "Where the session prompt applies: result (tool results) or page (WebFetch raw page, before summarization).") var promptStage: RuleStage = .result
-    @Option(help: "Block shell network tools that bypass rewrites: none or network.") var lockdown: LockdownPreset = .none
+    @Option(help: "Block ways around a rewrite: none, network (curl, wget, …), browser (browser tools and commands that open a browser) or all.") var lockdown: LockdownPreset = .none
     @Option(help: "The agent to start: claude or opencode.") var agent: CodingAgent = .claude
     @Option(help: "Path to the claude executable.") var claude: String?
     @Option(help: "Path to the opencode executable.") var opencode: String?

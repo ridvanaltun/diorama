@@ -485,7 +485,7 @@ enum MCPTools {
                 "prompt": string("Session prompt for the rewrite agent (optional)."),
                 "prompt_tools": ["type": "array", "items": ["type": "string"], "description": "Tools the prompt applies to (default WebFetch, WebSearch)."],
                 "share_task": ["type": "boolean", "description": "Give the rewrite agent the session's task (default false)."],
-                "lockdown": ["type": "string", "enum": ["none", "network"], "description": "network: refuse shell network commands (curl, wget, …) so Claude can't fetch pages around a rewrite (default none)."],
+                "lockdown": ["type": "string", "enum": ["none", "network", "browser", "all"], "description": "network: refuse shell network commands (curl, wget, …); browser: refuse browser tools (Claude in Chrome, Playwright, …) and shell commands that open a browser; all: both. Keeps Claude from seeing pages around a rewrite (default none)."],
             ], required: ["folder"]),
             readOnly: false
         ) { s, a in
