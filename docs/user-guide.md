@@ -304,6 +304,28 @@ The decision records the outcome: "not rewritten: rewrite rejected in review" or
 
 **Export…** in the profile editor saves the profile's saved version as a `.diorama-profile.json` file. **Import Profile…** in the Profiles toolbar, or dropping `.json` files on the profile list, adds each one as a new profile at version 1. If the name is taken, a number is appended, for example "Docs steer (2)". The files are plain JSON in the same format as `diorama profiles export` and `diorama profiles create --file`, so they work in git, in pull requests or on another Mac. They hold only rules and defaults, never keys.
 
+### Copying rules
+
+To build a rule from one you already have, click the copy button on a rule's row in the profile editor:
+
+- **Duplicate** adds a copy right after it, **switched off**, so the profile behaves as before until you edit the copy, switch it on and save. Two matching rules would otherwise both send their instructions.
+- **Copy to Profile** adds a copy to another profile and saves a new version of it. The copy keeps whether the rule was on, and includes unsaved edits from the editor.
+- **Copy as JSON** puts the rule on the clipboard. **Paste Rule** under the rule list adds it to any profile, so you can also send a rule to a teammate.
+
+A copy is a new rule with its own id: its usage counts start at zero, and switching it off in a session doesn't affect the original. If the name is taken, a number is appended, for example "Rename domain (2)". Rule tests aren't copied. Running sessions keep the profile version they started with, so start a new session to use the copy.
+
+From the terminal:
+
+```bash
+diorama profiles copy-rule "Docs steer" "Rename domain"                        # duplicate, switched off
+diorama profiles copy-rule "Docs steer" "Rename domain" --name "Rename v2" --on
+diorama profiles copy-rule "Docs steer" "Rename domain" --to "Team docs"
+diorama profiles copy-rule "Docs steer" "Rename domain" --json > rule.json
+diorama profiles copy-rule "Team docs" --file rule.json
+```
+
+The rule can be named by id or by name; when two rules share a name, use the id (`diorama profiles show` lists them).
+
 ### Archiving profiles
 
 Right-click a profile and choose **Archive…** (or use **Archive** in the Profiles toolbar) to hide one you no longer use. It leaves the list and every profile picker, and its name can be used again. Nothing is deleted: its versions stay, so past sessions, decisions, rule usage, experiment results and anything that refers to it by id or version id (`prof_…`, `pv_…`) keep working.

@@ -5,6 +5,9 @@ Release notes are generated from this file. Add changes under **Unreleased**;
 
 ## Unreleased
 
+### New
+- **Copy rules.** Each rule in the profile editor has **Duplicate** (a copy right after it, switched off until you edit and switch it on), **Copy to Profile** and **Copy as JSON**; **Paste Rule** adds a copied rule to any profile. Copies get their own id and a free name. CLI: `diorama profiles copy-rule <profile> <rule> [--to <profile>] [--name …] [--on] [--json]`, and `--file rule.json` to add one.
+
 ## 1.11.0 — 2026-11-10
 
 ### New

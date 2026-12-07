@@ -2,6 +2,16 @@
 
 This file is kept current while work is in progress, so that progress survives restarts and context limits.
 
+## Copying rules (2026-12-08, Unreleased)
+
+| # | Item | State |
+|---|---|---|
+| 1 | `RuleCopy` in DioramaCore: new id, free name, duplicate switched off, lookup by id or name, JSON decode | ✅ `RuleCopyTests` |
+| 2 | App: per-rule **Duplicate**, **Copy to Profile**, **Copy as JSON**; **Paste Rule** | ✅ Builds; not checked by hand in the running app |
+| 3 | CLI: `diorama profiles copy-rule` (`--to`, `--name`, `--on`, `--json`, `--file`) | ✅ |
+| 4 | Docs: user guide "Copying rules" | ✅ |
+| — | Later, maybe: "derived from" lineage, copy from an audit record, duplicate profiles, MCP tool | Not started |
+
 ## Archiving, purging and duplicating (2026-11-10, v1.11.0)
 
 | # | Item | State |

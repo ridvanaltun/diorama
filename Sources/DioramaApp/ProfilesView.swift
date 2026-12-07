@@ -253,6 +253,7 @@ struct ProfileEditor: View {
     @State private var showPlayground = false
     @State private var stats: ProfileRuleStats?
     @State private var comparing: Comparing?
+    @State private var notice: String?
 
     struct Comparing: Identifiable {
         var from: Profile, fromLabel: String, to: Profile, toLabel: String
@@ -350,6 +351,7 @@ struct ProfileEditor: View {
                                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help(FormLogic.ruleProblems(rule).joined(separator: "\n"))
                                     }
                                     Spacer()
+                                    ruleActions(rule)
                                     Button(role: .destructive) { draft.rules.removeAll { $0.id == rule.id } } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
                                 }
                             }
@@ -358,8 +360,15 @@ struct ProfileEditor: View {
                         if draft.rules.isEmpty {
                             Text("No rules yet: sessions using this profile are recorded but never changed.").font(.callout).foregroundStyle(.secondary)
                         }
-                        Button("Add rule") {
-                            draft.rules.append(Rule(name: "New rule", match: RuleMatch(tools: ["WebFetch"]), instructions: ""))
+                        HStack {
+                            Button("Add rule") {
+                                draft.rules.append(Rule(name: "New rule", match: RuleMatch(tools: ["WebFetch"]), instructions: ""))
+                            }
+                            Button("Paste Rule") { pasteRule() }
+                                .help("Add a rule copied with Copy as JSON (from this or another profile, or a teammate)")
+                        }
+                        if let notice {
+                            Text(notice).font(.callout).foregroundStyle(.secondary)
                         }
                     } header: {
                         Text("Rules (applied in order; later rules take priority)")
@@ -399,6 +408,54 @@ struct ProfileEditor: View {
         } else {
             ProgressView().task { await load() }
         }
+    }
+
+    /// Duplicate, copy to another profile, or copy as JSON. Copies get a new id and a free name.
+    func ruleActions(_ rule: Rule) -> some View {
+        Menu {
+            Button("Duplicate") {
+                if let copy = RuleCopy.duplicate(ruleId: rule.id, in: &draft) {
+                    notice = "Added “\(copy.name)”, switched off: edit it, switch it on and save."
+                }
+            }
+            Menu("Copy to Profile") {
+                let others = model.profiles.filter { $0.id != profileId && $0.archived != true }
+                if others.isEmpty { Text("No other profiles") }
+                ForEach(others) { p in
+                    Button(p.name) { Task { await copy(rule, to: p) } }
+                }
+            }
+            Button("Copy as JSON") {
+                if let data = try? DioramaCoding.prettyEncoder.encode(rule) { copyToPasteboard(String(decoding: data, as: UTF8.self)) }
+                notice = "Copied “\(rule.name)” as JSON. Use Paste Rule in any profile."
+            }
+        } label: {
+            Image(systemName: "doc.on.doc")
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("Duplicate this rule, copy it to another profile, or copy it as JSON")
+    }
+
+    /// Saves a new version of `target` with a copy of `rule` (as it is in the editor, unsaved edits included).
+    func copy(_ rule: Rule, to target: ProfileSummary) async {
+        guard let d = await model.perform({ try await $0.profile(target.id) }) else { return }
+        var p = d.current.profile
+        let copy = RuleCopy.append(rule, to: &p)
+        guard let saved = await model.perform({ try await $0.updateProfile(target.id, p) }) else { return }
+        await model.refreshProfiles()
+        notice = "Copied to “\(target.name)” as “\(copy.name)” (now v\(saved.current.number))."
+            + (saved.syncedFile != nil ? " That profile is synced from a file: a change to the file replaces it." : "")
+    }
+
+    func pasteRule() {
+        guard let text = NSPasteboard.general.string(forType: .string) else {
+            notice = "The clipboard has no text."
+            return
+        }
+        do {
+            let copy = RuleCopy.append(try RuleCopy.decodeRule(Data(text.utf8)), to: &draft)
+            notice = "Added “\(copy.name)”. Save to keep it."
+        } catch { notice = (error as? RuleCopy.LookupError)?.description ?? String(describing: error) }
     }
 
     func export(_ version: ProfileVersionInfo) {

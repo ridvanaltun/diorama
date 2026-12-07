@@ -695,7 +695,7 @@ struct Session: AsyncParsableCommand {
 struct Profiles: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Manage profiles (versioned sets of global rules).",
-        subcommands: [List.self, Show.self, Create.self, Update.self, Export.self, Archive.self, Unarchive.self, Templates.self, Test.self, Stats.self, Diff.self, Check.self, AddTest.self, SyncFolders.self, WriteFile.self], defaultSubcommand: List.self)
+        subcommands: [List.self, Show.self, Create.self, Update.self, Export.self, Archive.self, Unarchive.self, Templates.self, Test.self, Stats.self, Diff.self, Check.self, AddTest.self, CopyRule.self, SyncFolders.self, WriteFile.self], defaultSubcommand: List.self)
 
     struct List: AsyncParsableCommand {
         @OptionGroup var global: GlobalOptions
@@ -772,6 +772,58 @@ struct Profiles: AsyncParsableCommand {
             let d = try await global.client().profile(id)
             let data = try DioramaCoding.prettyEncoder.encode(d.current.profile)
             if let output { try data.write(to: URL(fileURLWithPath: (output as NSString).expandingTildeInPath)) } else { print(String(decoding: data, as: UTF8.self)) }
+        }
+    }
+
+    struct CopyRule: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "copy-rule",
+            abstract: "Copy a rule within a profile, to another profile, or out as JSON.",
+            discussion: """
+                  diorama profiles copy-rule "Docs steer" "Rename domain"
+                  diorama profiles copy-rule "Docs steer" "Rename domain" --name "Rename domain v2" --on
+                  diorama profiles copy-rule "Docs steer" "Rename domain" --to "Team docs"
+                  diorama profiles copy-rule "Docs steer" "Rename domain" --json > rule.json
+                  diorama profiles copy-rule "Team docs" --file rule.json
+                A copy is a new rule with its own id; a taken name gets " (2)" appended. A duplicate
+                in the same profile starts switched off unless --on. Each copy saves a new version of
+                the target profile; running sessions keep the version they started with.
+                """)
+        @OptionGroup var global: GlobalOptions
+        @Argument(help: "Profile id or name (the source, or the target with --file).") var profile: String
+        @Argument(help: "Rule id or name.") var rule: String?
+        @Option(help: "Copy into this profile (id or name) instead of duplicating in the same one.") var to: String?
+        @Option(help: "Name for the copy.") var name: String?
+        @Option(help: "Add the rule in this JSON file (as --json writes) to the profile.") var file: String?
+        @Flag(help: "Print the rule as JSON instead of copying it.") var json = false
+        @Flag(help: "Start a same-profile duplicate switched on.") var on = false
+        func run() async throws {
+            let c = try await global.client()
+            if let file {
+                guard rule == nil, to == nil, !json else { throw ValidationError("--file takes only the target profile") }
+                let data = try Data(contentsOf: URL(fileURLWithPath: (file as NSString).expandingTildeInPath))
+                var p = try await c.profile(profile).current.profile
+                let copy = RuleCopy.append(try RuleCopy.decodeRule(data), to: &p, name: name)
+                let d = try await c.updateProfile(profile, p)
+                return print("✓ Added “\(copy.name)” to '\(d.current.profile.name)' (now v\(d.current.number)).")
+            }
+            guard let rule else { throw ValidationError("name the rule to copy, or pass --file") }
+            var source = try await c.profile(profile).current.profile
+            let original = try RuleCopy.find(rule, in: source)
+            if json { return try printJSON(original) }
+            if let to {
+                var target = try await c.profile(to).current.profile
+                let copy = RuleCopy.append(original, to: &target, name: name)
+                let d = try await c.updateProfile(to, target)
+                print("✓ Copied to '\(d.current.profile.name)' as “\(copy.name)” (now v\(d.current.number)).")
+                if let f = d.syncedFile { print("  ! That profile is synced from \(f): a change to the file replaces it.") }
+            } else {
+                guard let copy = RuleCopy.duplicate(ruleId: original.id, in: &source, name: name) else { return }
+                if on, let i = source.rules.firstIndex(where: { $0.id == copy.id }) { source.rules[i].enabled = true }
+                let d = try await c.updateProfile(profile, source)
+                print("✓ Added “\(copy.name)” after “\(original.name)”\(on ? "" : ", switched off") (now v\(d.current.number)).")
+                if !on { print("  Edit it in the app (or export, edit and `diorama profiles update`), then switch it on.") }
+            }
         }
     }
 

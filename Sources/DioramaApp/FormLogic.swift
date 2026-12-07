@@ -264,12 +264,7 @@ extension FormLogic {
 
     private struct Wrapped: Decodable { var profile: Profile }
 
-    static func uniqueName(_ name: String, _ taken: Set<String>) -> String {
-        guard taken.contains(name) else { return name }
-        var n = 2
-        while taken.contains("\(name) (\(n))") { n += 1 }
-        return "\(name) (\(n))"
-    }
+    static func uniqueName(_ name: String, _ taken: Set<String>) -> String { RuleCopy.uniqueName(name, taken) }
 
     static func exportFileName(_ profileName: String) -> String {
         let safe = profileName.map { "/:\\".contains($0) ? "-" : $0 }
