@@ -57,7 +57,12 @@ public enum RuleMatcher {
         for (path, pattern) in m.input.sorted(by: { $0.key < $1.key }) {
             guard let regex = try? Regex(pattern) else { return "the input pattern for “\(path)” isn't a valid regex" }
             guard let value = lookup(ctx.toolInput, path: path) else { return "the tool input has no “\(path)” field" }
-            guard value.contains(regex) else { return "input “\(path)” (\(value.count > 80 ? String(value.prefix(80)) + "…" : value)) doesn't match /\(pattern)/" }
+            // An archived or proxied copy (Wayback Machine, archive.today, …) matches as the page it shows.
+            let archived = ArchiveURL.unwrap(value)
+            guard value.contains(regex) || archived.map({ $0.original.contains(regex) }) == true else {
+                func short(_ v: String) -> String { v.count > 80 ? String(v.prefix(80)) + "…" : v }
+                return "input “\(path)” (\(short(value))\(archived.map { ", a \($0.service) copy of \(short($0.original))" } ?? "")) doesn't match /\(pattern)/"
+            }
         }
         if let pattern = m.content {
             guard let regex = try? Regex(pattern) else { return "the content regex isn't valid" }

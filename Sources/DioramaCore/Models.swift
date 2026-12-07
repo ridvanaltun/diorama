@@ -482,7 +482,8 @@ public struct SessionPrompt: Codable, Sendable, Hashable {
 
 public enum LockdownPreset: String, Codable, Sendable, CaseIterable {
     case none
-    /// Blocks shell network tools that let Claude bypass rewritten web results.
+    /// Blocks shell network tools, and outside network calls from code (a code tool's `code`,
+    /// `node -e`, `python3 -c`), that let Claude bypass rewritten web results. Local addresses stay allowed.
     case network
     /// Blocks browsers: browser MCP tools (Claude in Chrome, Playwright, …) and opening or driving
     /// a browser from the shell, which would show Claude a page Diorama never saw.
@@ -497,9 +498,9 @@ public enum LockdownPreset: String, Codable, Sendable, CaseIterable {
     public var summary: String {
         switch self {
         case .none: "nothing"
-        case .network: "shell network tools"
+        case .network: "network tools and outside calls from code"
         case .browser: "browsers"
-        case .all: "shell network tools and browsers"
+        case .all: "network tools, outside calls from code and browsers"
         }
     }
 
@@ -532,6 +533,79 @@ public enum LockdownPreset: String, Codable, Sendable, CaseIterable {
     ]
     /// macOS browser apps, matched in a path such as "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".
     static let browserApps = ["google chrome", "chromium", "firefox", "safari", "microsoft edge", "brave browser", "arc", "opera", "vivaldi", "orion"]
+
+    /// Input fields of code-running tools (OpenCode's `execute`, MCP code runners, notebooks)
+    /// whose text is checked for network calls.
+    public static let codeFields: Set<String> = ["code", "script", "source", "js", "javascript", "python", "program", "expression", "snippet"]
+    /// Interpreters whose inline code (`node -e …`, `python3 -c …`, a heredoc) is checked in shell commands.
+    static let interpreters: Set<String> = ["node", "nodejs", "deno", "bun", "python", "python3", "python2", "ruby", "perl", "php", "osascript", "pwsh"]
+
+    /// Network calls in code, with a short label for messages. JavaScript, Python, Ruby, Perl and PHP.
+    static let networkCalls: [(label: String, pattern: String)] = [
+        ("fetch()", #"(?<![\w.$])fetch\s*\(|\b(globalThis|window|self|Bun)\.fetch\s*\("#),
+        ("XMLHttpRequest", #"\bXMLHttpRequest\b"#),
+        ("axios", #"\baxios\b"#),
+        ("node http", #"\bhttps?\.(get|request)\s*\(|require\(\s*['"](node:)?(https?|undici|node-fetch|got)['"]|from\s+['"](node:)?(https?|undici|node-fetch|got)['"]"#),
+        ("WebSocket", #"\bnew\s+WebSocket\s*\("#),
+        ("requests", #"\brequests\.(get|post|head|request|Session)\b|^\s*import\s+requests\b"#),
+        ("urllib", #"\burllib\b|\burlopen\s*\("#),
+        ("httpx", #"\bhttpx\b"#),
+        ("aiohttp", #"\baiohttp\b"#),
+        ("http.client", #"\bhttp\.client\b"#),
+        ("socket", #"\bsocket\.(create_connection|socket)\s*\("#),
+        ("Net::HTTP", #"Net::HTTP|\bopen-uri\b|\bURI\.open\b"#),
+        ("LWP", #"\bLWP::|HTTP::Tiny"#),
+        ("PHP HTTP", #"\bcurl_init\s*\(|file_get_contents\s*\(\s*['"]https?:"#),
+        ("Invoke-WebRequest", #"(?i)\b(Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b"#),
+    ]
+
+    /// `networkCalls` compiled; `^` matches at each line start (`import requests` on any line).
+    static let networkExpressions: [(label: String, regex: NSRegularExpression)] = networkCalls.compactMap { call in
+        (try? NSRegularExpression(pattern: call.pattern, options: [.anchorsMatchLines])).map { (call.label, $0) }
+    }
+
+    /// The network call `code` makes to the outside world, if the preset blocks the network
+    /// ("fetch()", "requests", …). Calls to this machine or the local network stay allowed: the code
+    /// may name only local addresses (localhost, 127.0.0.1, ::1, private IPs, `*.local`, `*.test`,
+    /// `*.localhost`, single-label names like `db`). Code that makes a call but names no address at
+    /// all is refused too, since the address could come from anywhere.
+    public func networkCall(inCode code: String) -> String? {
+        guard blocksNetwork else { return nil }
+        let range = NSRange(code.startIndex..., in: code)
+        guard let label = Self.networkExpressions.first(where: { $0.regex.firstMatch(in: code, range: range) != nil })?.label else { return nil }
+        let hosts = Self.urlHost.matches(in: code, range: range).compactMap { Range($0.range(at: 1), in: code).map { String(code[$0]) } }
+        if hosts.isEmpty {
+            return Self.localHostWord.firstMatch(in: code, range: range) == nil ? label : nil
+        }
+        return hosts.allSatisfy(Self.isLocal(host:)) ? nil : label
+    }
+
+    static let urlHost = try! NSRegularExpression(pattern: #"\b(?:https?|wss?)://(?:[^@/\s'"`]*@)?(\[[0-9a-fA-F:.]+\]|[^/\s'"`:?#)\]\\]+)"#, options: [.caseInsensitive])
+    static let localHostWord = try! NSRegularExpression(pattern: #"['"](localhost|127\.0\.0\.1|::1|0\.0\.0\.0)['"]"#, options: [.caseInsensitive])
+
+    /// Whether a host is this machine or the local network.
+    public static func isLocal(host raw: String) -> Bool {
+        let host = raw.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        if host.isEmpty || host.contains("$") || host.contains("{") || host.contains("+") { return false }
+        if ["localhost", "::1", "0.0.0.0", "host.docker.internal"].contains(host) { return true }
+        if [".localhost", ".local", ".test", ".internal", ".lan", ".home.arpa"].contains(where: { host.hasSuffix($0) }) { return true }
+        let octets = host.split(separator: ".").map { Int($0) }
+        if octets.count == 4, octets.allSatisfy({ $0 != nil }) {
+            let a = octets[0]!, b = octets[1]!
+            return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && (16...31).contains(b)) || (a == 169 && b == 254)
+        }
+        if host.contains(":") { return host.hasPrefix("fe80:") || host.hasPrefix("fc") || host.hasPrefix("fd") }
+        return !host.contains(".")
+    }
+
+    /// The network call a shell command makes from inline interpreter code (`node -e "fetch(…)"`,
+    /// `python3 -c …`, a `python3 - <<EOF` heredoc), if the preset blocks the network.
+    public func networkCall(inShell command: String) -> String? {
+        guard blocksNetwork else { return nil }
+        let words = command.split(whereSeparator: { " \t\n;&|(`".contains($0) }).map { ($0.trimmingCharacters(in: CharacterSet(charactersIn: "\"'")) as NSString).lastPathComponent }
+        guard words.contains(where: { w in Self.interpreters.contains(w) || Self.interpreters.contains { w.hasPrefix($0) && w.dropFirst($0.count).allSatisfy { $0.isNumber || $0 == "." } } }) else { return nil }
+        return networkCall(inCode: command)
+    }
 
     /// The browser tool a call names, if the preset blocks browsers and `toolName` is an MCP tool
     /// whose name marks it as one ("mcp__claude-in-chrome__navigate", "mcp__plugin_x_playwright__browser_click").

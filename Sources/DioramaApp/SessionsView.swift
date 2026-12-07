@@ -484,14 +484,14 @@ struct TimelineView: View {
     }
 }
 
-/// None, shell network tools, browsers, or both.
+/// None, network tools (and outside calls from code), browsers, or both.
 struct LockdownPicker: View {
     @Binding var lockdown: LockdownPreset
 
     var body: some View {
         Picker("Lockdown", selection: $lockdown) {
             Text("None").tag(LockdownPreset.none)
-            Text("Block shell network tools").tag(LockdownPreset.network)
+            Text("Block network tools and code").tag(LockdownPreset.network)
             Text("Block browsers").tag(LockdownPreset.browser)
             Text("Block both").tag(LockdownPreset.all)
         }

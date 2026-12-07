@@ -36,6 +36,31 @@ import Testing
         #expect(both.deny?.contains("Network commands like curl") == true)
     }
 
+    @Test func networkLockdownRefusesOutsideCallsFromCode() async throws {
+        let env = try await TestEnv.start()
+        defer { Task { await env.stop() } }
+        // OpenCode's `execute` tool running fetch() after curl was refused.
+        let code = #"{"code":"const r = await fetch(\"https://www.withregen.com/terms\", {headers: {\"User-Agent\": \"Mozilla/5.0\"}});\nconsole.log(r.status, (await r.text()).slice(0, 4000));"}"#
+        func pre(_ tool: String, _ id: String, _ input: String, lockdown: LockdownPreset = .all, client: String? = HookEvent.openCodeClient) async throws -> HookReply {
+            try await env.client.hook(HookEvent(event: "PreToolUse", claudeSessionId: "c-code-\(lockdown.rawValue)", cwd: "/tmp/x", client: client, toolName: tool,
+                                                toolUseId: id, toolInput: input, config: HookConfig(lockdown: lockdown)))
+        }
+        let refused = try await pre("execute", "toolu_c1", code)
+        #expect(refused.deny?.contains("Network calls to outside addresses from code (fetch())") == true)
+        #expect(refused.deny?.contains("webfetch or websearch") == true)
+        let events = try await env.client.timeline(try #require(refused.sessionId)).events.filter { $0.kind == .warning }.map(\.message)
+        #expect(events.contains { $0.contains("network call in code (fetch()) in execute") })
+
+        // Local calls and plain code run.
+        #expect(try await pre("execute", "toolu_c2", #"{"code":"await fetch(\"http://localhost:3000/api\")"}"#).deny == nil)
+        #expect(try await pre("execute", "toolu_c3", #"{"code":"console.log(1 + 1)"}"#).deny == nil)
+        // Shell: inline interpreter code, Claude Code's Bash.
+        let node = try await pre("Bash", "toolu_c4", #"{"command":"node -e 'fetch(\"https://example.com\").then(r => r.text()).then(console.log)'"}"#, lockdown: .network, client: nil)
+        #expect(node.deny?.contains("(fetch())") == true && node.deny?.contains("WebFetch") == true)
+        // Browser lockdown alone leaves code alone.
+        #expect(try await pre("execute", "toolu_c5", code, lockdown: .browser).deny == nil)
+    }
+
     @Test func gatewaySessionsThatBlockBrowsersGetTheHookAndTheDenyList() async throws {
         let env = try await TestEnv.start(cliPath: "/Apps/Diorama.app/Contents/Helpers/diorama")
         defer { Task { await env.stop() } }
@@ -47,10 +72,10 @@ import Testing
                                                     toolUseId: "toolu_g1", toolInput: "{}", dioramaSessionId: launch.session.id))
         #expect(r.deny?.contains("Browser tools are blocked") == true)
 
-        // Network lockdown alone keeps working as before: a deny list, no hook.
+        // Network lockdown gets the deny list and the hook, which checks code for outside calls.
         let network = try await env.client.createSession(SessionSpec(name: "n", cwd: "/tmp", lockdown: .network))
         let n = try #require(network.claudeArguments.last)
-        #expect(n.contains("Bash(curl:*)") && !n.contains("PreToolUse"))
+        #expect(n.contains("Bash(curl:*)") && n.contains("PreToolUse"))
         // Trials get the deny list but no hook.
         let trial = try await env.client.createSession(SessionSpec(name: "t", cwd: "/tmp", lockdown: .all, kind: .trial))
         let t = try #require(trial.claudeArguments.last)

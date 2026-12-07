@@ -294,6 +294,11 @@ public final class DecisionEngine: Sendable {
         guard !t.segments.isEmpty else { return record(.unchanged, "tool result has no text content") }
         var segments = t.segments
         let text = segments.joined(separator: "\n\n")
+        // Opening an archived or proxied copy of a page is a sign of checking it: note it on the timeline.
+        if t.stage != .page, let address = t.matchInput["url"]?.stringValue, let archived = ArchiveURL.unwrap(address) {
+            store.addEvent(sessionId: session.id, kind: .warning,
+                           message: "Claude opened a \(archived.service) copy of \(archived.original); rules matched it as that page", refId: t.decisionId)
+        }
         let ctx = MatchContext(toolName: toolName, toolInput: t.matchInput, text: text, requestClass: requestClass, isError: t.isError, stage: t.stage,
                                sampleId: t.decisionId)
         let app = applicableRules(session: session, ctx: ctx)

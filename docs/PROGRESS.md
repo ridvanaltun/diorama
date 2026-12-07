@@ -2,6 +2,20 @@
 
 This file is kept current while work is in progress, so that progress survives restarts and context limits.
 
+## Archived copies (2026-12-08, v1.14.0)
+
+| # | Item | State |
+|---|---|---|
+| 1 | `ArchiveURL.unwrap` and matching input patterns against the shown page (D54) | ✅ `ArchiveURLTests`, `ArchiveHookTests` |
+| 2 | Timeline note per visit; experiments count it as verification | ✅ |
+
+## Network calls from code (2026-12-08, v1.14.0)
+
+| # | Item | State |
+|---|---|---|
+| 1 | `networkCall(inCode:)` / `inShell:` with local addresses allowed (D55) | ✅ `CodeNetworkLockdownTests` |
+| 2 | Hook refuses code tools and inline interpreters; `diorama run` network sessions get the hook | ✅ `BrowserLockdownTests` |
+
 ## Browser lockdown (2026-12-08, v1.13.0)
 
 | # | Item | State |

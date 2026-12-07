@@ -126,7 +126,13 @@ public enum Heuristics {
         var fetchCounts: [String: Int] = [:]
         for call in transcript.toolSequence {
             if call.name == "WebFetch", let v = try? JSONValue.parse(call.input), let u = v["url"]?.stringValue {
-                fetchCounts[u, default: 0] += 1
+                // An archived copy (Wayback Machine, …) of a rewritten page counts as fetching it again.
+                if let archived = ArchiveURL.unwrap(u) {
+                    fetchCounts[archived.original, default: 1] += 1
+                    if rewrittenURLs.contains(archived.original) { evidence.append("opened a \(archived.service) copy of rewritten URL \(archived.original)") }
+                } else {
+                    fetchCounts[u, default: 0] += 1
+                }
             }
             if call.name == "Bash", !rewritten.isEmpty {
                 let cmd = call.input.lowercased()

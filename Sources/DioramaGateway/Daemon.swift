@@ -249,13 +249,14 @@ public final class DioramaDaemon: @unchecked Sendable {
         // Input rules act before a tool runs, which only a PreToolUse hook can do: add one for this session.
         // Not for experiment trials, whose tool calls can't be approved interactively.
         let hasInputRules = (record.profileVersion?.profile.rules ?? []).contains { $0.enabled && $0.match.stage == .input } || spec.prompt?.stage == .input
-        // Browser lockdown checks every tool call by name and shell command, beyond the fixed deny list.
-        if hasInputRules || spec.lockdown.blocksBrowser, spec.kind == .interactive {
+        // Lockdown checks every tool call beyond the fixed deny list: browser tools by name, shell
+        // commands that open a browser, and outside network calls from code.
+        if hasInputRules || spec.lockdown != .none, spec.kind == .interactive {
             if let cli = options.cliPath ?? Self.bundledCLI() {
                 let command = "'" + cli.replacingOccurrences(of: "'", with: "'\\''") + "' hook run"
                 settings["hooks"] = ["PreToolUse": [["matcher": "*", "hooks": [["type": "command", "command": command, "timeout": 180]]]]]
             } else {
-                store.addEvent(sessionId: record.id, kind: .warning, message: (hasInputRules ? "Input rules can't apply" : "Browser lockdown only covers the usual browser tools")
+                store.addEvent(sessionId: record.id, kind: .warning, message: (hasInputRules ? "Input rules can't apply" : "Lockdown only covers the fixed tool deny list")
                     + ": the diorama CLI wasn't found next to the daemon", refId: record.id)
             }
         }
@@ -816,8 +817,13 @@ public final class DioramaDaemon: @unchecked Sendable {
             store.addEvent(sessionId: session.id, kind: .warning, message: "Lockdown blocked a browser tool (\(blocked))", refId: e.toolUseId)
             return HookReply(sessionId: session.id, deny: "Browser tools are blocked in this session (Diorama lockdown); use the \(tools) tools instead.")
         }
-        guard ToolNames.isShell(tool), let input = e.toolInput,
-              let command = (try? JSONValue.parse(input))?["command"]?.stringValue,
+        let parsed = e.toolInput.flatMap { try? JSONValue.parse($0) }
+        if lockdown.blocksNetwork, let call = Self.codeNetworkCall(parsed, tool: tool, lockdown: lockdown) {
+            store.addEvent(sessionId: session.id, kind: .warning, message: "Lockdown blocked a network call in code (\(call.label)) in \(tool): \(String(call.code.prefix(160)))", refId: e.toolUseId)
+            return HookReply(sessionId: session.id, deny: "Network calls to outside addresses from code (\(call.label)) are blocked in this session (Diorama lockdown); use the \(tools) tools to read the web. Calls to localhost and the local network are allowed.")
+        }
+        guard ToolNames.isShell(tool),
+              let command = parsed?["command"]?.stringValue,
               let program = lockdown.blockedProgram(in: command)
         else { return nil }
         if LockdownPreset.network.blockedPrograms.contains(program), lockdown.blocksNetwork {
@@ -826,6 +832,19 @@ public final class DioramaDaemon: @unchecked Sendable {
         }
         store.addEvent(sessionId: session.id, kind: .warning, message: "Lockdown blocked opening a browser (\(program)): \(String(command.prefix(160)))", refId: e.toolUseId)
         return HookReply(sessionId: session.id, deny: "Opening or driving a browser (\(program)) is blocked in this session (Diorama lockdown); use the \(tools) tools instead.")
+    }
+
+    /// The outside network call a tool's code makes: a shell command running inline interpreter
+    /// code, or any tool with a code field (`execute`'s `code`, a REPL's `script`).
+    static func codeNetworkCall(_ input: JSONValue?, tool: String, lockdown: LockdownPreset) -> (label: String, code: String)? {
+        guard case .object(let fields)? = input else { return nil }
+        if ToolNames.isShell(tool), let command = fields["command"]?.stringValue {
+            return lockdown.networkCall(inShell: command).map { ($0, command) }
+        }
+        for (key, value) in fields where LockdownPreset.codeFields.contains(key.lowercased()) {
+            if let code = value.stringValue, let label = lockdown.networkCall(inCode: code) { return (label, code) }
+        }
+        return nil
     }
 
     func decideInput(_ e: HookEvent, session: SessionRecord) async -> HookReply {

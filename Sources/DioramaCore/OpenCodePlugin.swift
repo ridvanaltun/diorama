@@ -246,7 +246,7 @@ public enum OpenCodePlugin {
               if (typeof e.sessionID !== "string") return
               seen.add(e.sessionID)
               appendTranscript(e.sessionID, { type: "assistant", timestamp: stamp(undefined), message: { role: "assistant", content: [{ type: "tool_use", id: e.id, name: e.tool, input: e.input ?? {} }] } })
-              // Under lockdown every call is checked: shell commands, and browser tools by name.
+              // Under lockdown every call is checked: shell commands, browser tools by name, network calls in code.
               if (!LOCKDOWN) return
               const out = (await diorama(event("PreToolUse", e, {})))?.hookSpecificOutput
               if (out?.permissionDecision === "deny") throw new Error(out.permissionDecisionReason ?? "Blocked by Diorama")
