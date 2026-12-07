@@ -15,6 +15,8 @@ extension ProfileRuleStats {
                 continue
             }
             var line = "  matched \(r.matched) in \(r.sessions) session(s): \(r.rewritten) rewritten, \(r.unchanged) unchanged, \(r.failed) failed"
+                + (r.declined > 0 ? ", \(r.declined) declined by the rewrite agent" : "")
+                + (r.rescued > 0 ? " (\(r.rescued) rewritten by a decline fallback model)" : "")
             if r.shared > 0 { line += "; \(r.shared) shared with other rules" }
             out.append(line)
             if r.classifierYes + r.classifierNo > 0 { out.append("  classifier: \(r.classifierYes) yes, \(r.classifierNo) no") }

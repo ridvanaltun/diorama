@@ -90,10 +90,16 @@ extension DecisionEngine {
             toolName: Self.agentToolLabel(toolName, stage), toolInput: toolInputJSON ?? "{}", segments: segments,
             instructions: rewriteRules.map { RuleInstruction(name: $0.name, text: $0.instructions) }, taskContext: nil, model: model,
             effort: rewriteRules.last(where: { $0.effort != nil })?.effort ?? defaults.effort, maxOutputTokens: defaults.maxOutputTokens,
-            timeout: defaults.timeoutSeconds)
-        let provider = providerFor(model)
+            timeout: defaults.timeoutSeconds, purpose: defaults.purpose)
         var latency = 0.0
         var cost: Double?
+        // Decline fallbacks, as in a session (D58).
+        let chain = defaults.modelChain(primary: model)
+        var declinedBy: [String] = []
+        models: for (mi, model) in chain.enumerated() {
+        let provider = providerFor(model)
+        request.model = model
+        request.feedback = nil
         for attempt in 0..<2 {
             let response = await provider.rewrite(request)
             latency += response.latencyMs
@@ -114,6 +120,10 @@ extension DecisionEngine {
                 request.feedback = error
                 continue
             }
+            if status == .refused, mi + 1 < chain.count {
+                declinedBy.append("\(model) (\(response.output?.explanation ?? error ?? "declined"))")
+                continue models
+            }
             // No attempt record is written, so the budget ledger carries this spending.
             store.recordSpend(kind: spendKind, profileId: profileId, costUSD: cost ?? 0)
             if let r = redaction, status != .succeeded {
@@ -126,11 +136,15 @@ extension DecisionEngine {
                     edits: [], error: nil, model: response.modelServed ?? model, costUSD: cost, latencyMs: latency)
                 break
             }
-            let explanation = response.output?.explanation
+            let explanation = (response.output?.explanation).map {
+                declinedBy.isEmpty ? $0 : "\(RewriteDecline.fallbackPrefix) by \(declinedBy.joined(separator: "; ")) — \(model): \($0)"
+            }
             result.rewrite = PlaygroundRewrite(
                 status: status, replacementText: replacement, explanation: redaction.map { r in explanation.map { "\(r.summary); \($0)" } ?? r.summary } ?? explanation,
                 edits: response.output?.edits ?? [], error: error, model: response.modelServed ?? model, costUSD: cost, latencyMs: latency)
             break
+        }
+        break models
         }
         return result
     }

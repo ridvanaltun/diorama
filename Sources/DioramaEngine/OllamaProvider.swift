@@ -91,7 +91,7 @@ public struct OllamaRewriteProvider: RewriteProvider, JudgeProvider {
         guard let output = try? JSONDecoder().decode(RewriteOutput.self, from: Data(content.utf8)) else {
             return RewriteResponse(status: .invalid, error: "The local model's output did not match the expected JSON schema.", modelServed: res.model, usage: res.usage, rawRequest: request, rawResponse: res.raw, latencyMs: latency)
         }
-        return RewriteResponse(status: output.decision == .unchanged ? .unchanged : .succeeded, output: output, modelServed: res.model, usage: res.usage, rawRequest: request, rawResponse: res.raw, latencyMs: latency)
+        return RewriteResponse(status: output.status, output: output, error: output.declineError, modelServed: res.model, usage: res.usage, rawRequest: request, rawResponse: res.raw, latencyMs: latency)
     }
 
     /// Room for a full replacement of the content (about 1.5× its tokens) plus the JSON around

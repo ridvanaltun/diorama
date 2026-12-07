@@ -880,7 +880,14 @@ struct ToolResultRow: View {
                         Text(Fmt.toolName(entry.toolName)).font(.callout.weight(.medium))
                         if entry.toolUseId.hasPrefix("input:") { Badge(text: "input", color: .blue).help("The tool call's input, changed before it ran") }
                         if let target { Text(target).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
-                        Badge(text: entry.handling.label, color: entry.handling.color)
+                        if decision?.isDeclined == true {
+                            Badge(text: "declined", color: .orange).help("The rewrite agent declined to apply the rules; the original was forwarded")
+                        } else {
+                            Badge(text: entry.handling.label, color: entry.handling.color)
+                        }
+                        if decision?.isFallbackRewrite == true {
+                            Badge(text: "fallback", color: .orange).help("The first rewrite model declined; a decline fallback model made this rewrite")
+                        }
                         if entry.handling == .decidedRewritten { ImpactBadge(toolUseId: entry.toolUseId) }
                         if decision?.reason.contains("shadow mode, would rewrite") == true {
                             Badge(text: "shadow", color: .indigo).help("Shadow mode: the rewrite was computed but not sent")
@@ -1163,6 +1170,7 @@ struct DecisionDetailView: View {
     func outcomeBanner(_ d: DecisionDetail) -> some View {
         let (icon, title): (String, String) = switch d.summary.outcome {
         case .rewritten: ("wand.and.stars", "Rewritten")
+        case .failed where d.summary.isDeclined: ("hand.raised", "The rewrite agent declined — original forwarded")
         case .failed: ("xmark.octagon", "Rewrite failed — original forwarded")
         case .unchanged: ("checkmark.circle", "Forwarded unchanged")
         }
@@ -1174,9 +1182,9 @@ struct DecisionDetailView: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(d.summary.outcome == .unchanged ? Color.primary : d.summary.outcome.color)
+        .foregroundStyle(d.summary.outcome == .unchanged ? Color.primary : d.summary.isDeclined ? Color.orange : d.summary.outcome.color)
         .padding(10)
-        .background((d.summary.outcome == .unchanged ? Color.secondary : d.summary.outcome.color).opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        .background((d.summary.outcome == .unchanged ? Color.secondary : d.summary.isDeclined ? Color.orange : d.summary.outcome.color).opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
     }
 
     func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {

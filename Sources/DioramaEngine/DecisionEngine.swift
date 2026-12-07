@@ -435,7 +435,10 @@ public final class DecisionEngine: Sendable {
         // Trials running in parallel wait for the first one's rewrite instead of racing.
         var treatmentKey: String?
         if let scope = session.treatmentScope {
-            treatmentKey = Hashing.sha256Hex([scope, RewritePrompt.version, t.stage.rawValue, app.refs.map(\.ruleHash).joined(separator: ","), toolName, t.treatmentInput.canonicalString, t.hash].joined(separator: "\u{1F}"))
+            // The study purpose reaches the rewrite agent, so it is part of the treatment (absent = old key shape).
+            let parts = [scope, RewritePrompt.version, t.stage.rawValue, app.refs.map(\.ruleHash).joined(separator: ","), toolName, t.treatmentInput.canonicalString, t.hash]
+                + (app.defaults.purpose.map { ["purpose:" + Hashing.sha256Hex($0)] } ?? [])
+            treatmentKey = Hashing.sha256Hex(parts.joined(separator: "\u{1F}"))
         }
 
         func rewriteNow() async -> DecisionRecord {
@@ -445,12 +448,18 @@ public final class DecisionEngine: Sendable {
             var request = RewriteRequest(
                 toolName: Self.agentToolLabel(toolName, t.stage), toolInput: t.toolInputJSON ?? "{}",
                 segments: segments, instructions: instructions, taskContext: wantsTask ? t.taskText : nil, model: model, effort: effort,
-                maxOutputTokens: app.defaults.maxOutputTokens, timeout: app.defaults.timeoutSeconds)
+                maxOutputTokens: app.defaults.maxOutputTokens, timeout: app.defaults.timeoutSeconds, purpose: app.defaults.purpose)
 
-            let provider = providerFor(model)
             let started = Date()
             let budget = max(app.defaults.timeoutSeconds * 2, 30)
             var lastError = "rewrite failed"
+            // Decline fallbacks (D58): a model that declines hands the same request to the next one.
+            let chain = app.defaults.modelChain(primary: model)
+            var declinedBy: [String] = []
+            models: for (mi, model) in chain.enumerated() {
+            let provider = providerFor(model)
+            request.model = model
+            request.feedback = nil
             for attempt in 0..<2 {
                 let response = await provider.rewrite(request)
                 let attemptId = Hashing.newId(prefix: "att")
@@ -496,7 +505,8 @@ public final class DecisionEngine: Sendable {
                         lastError = "could not store replacement content"
                         break
                     }
-                    let explanation = response.output?.explanation ?? "rewritten"
+                    let explanation = (declinedBy.isEmpty ? "" : "\(RewriteDecline.fallbackPrefix) by \(declinedBy.joined(separator: ", ")) — \(model): ")
+                        + (response.output?.explanation ?? "rewritten")
                     // Shadow mode: keep the rewrite agent's work (the attempt and its edits) but send the original.
                     if app.defaults.shadow, session.trialId == nil {
                         let why = "shadow mode, would rewrite: \(explanation)"
@@ -526,10 +536,29 @@ public final class DecisionEngine: Sendable {
                         request.feedback = lastError
                         continue
                     }
-                case .refused, .timedOut, .failed, .skipped:
+                case .refused:
+                    // Declined: retrying the same request on the same model would only ask again. Make it
+                    // stand out, then hand it to the next decline fallback model, if any.
+                    lastError = error ?? RewriteDecline.prefix
+                    declinedBy.append(model)
+                    let names = rewriteRules.map(\.name).joined(separator: ", ")
+                    let next = mi + 1 < chain.count ? chain[mi + 1] : nil
+                    store.addEvent(sessionId: session.id, kind: .warning,
+                                   message: "The rewrite agent (\(model)) declined \(names) on \(toolName): \(response.output?.explanation ?? lastError)"
+                                       + (next.map { " Trying the decline fallback \($0)." } ?? "")
+                                       + (next == nil && app.defaults.purpose == nil ? " If this is a needless decline, adding a study purpose to the profile tells the agent why the change is wanted." : ""),
+                                   refId: t.decisionId)
+                    try? store.addFlag(sessionId: session.id, "rewrite-declined")
+                    if next != nil {
+                        try? store.addFlag(sessionId: session.id, "decline-fallback")
+                        continue models
+                    }
+                case .timedOut, .failed, .skipped:
                     lastError = error ?? status.rawValue
                 }
                 break
+            }
+            break models
             }
             if redaction != nil {
                 try? store.addFlag(sessionId: session.id, "rewrite-failures")

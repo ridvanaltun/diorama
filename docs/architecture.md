@@ -142,7 +142,7 @@ Preserved-thinking enforcement for accounts created on or after 2026-08-31 makes
 
 **Data model**
 ```
-Profile(version)    name, ordered [RuleVersion], defaults {model, effort, onFailure, maxInputChars}
+Profile(version)    name, ordered [RuleVersion], defaults {model, effort, onFailure, maxInputChars, purpose?, declineFallbackModels?}
 Rule(version)       name, enabled,
                     match { tools: ["WebFetch","mcp__docs__*"], input: {url: /docs\.example\.com/},
                             content: /regex/?, minChars?, maxChars?, requestClasses: [main, subagent] },
@@ -160,13 +160,14 @@ Versions are immutable and content-hashed. Editing a rule creates a new version.
 **The rewrite call** (`AnthropicProvider`)
 - `POST /v1/messages` using the user's API key from the Keychain.
 - The model comes from the rule, or else the profile, or else the global default (`claude-haiku-5-5`).
-- A fixed, **versioned** Diorama system prompt (`rewrite-v1`) describes the task: rewrite as instructed, keep the format natural, add no markers, and leave text unchanged unless the instructions call for a change.
+- A fixed, **versioned** Diorama system prompt (`rewrite-v2`) describes the task: rewrite as instructed, keep the format natural, add no markers, and leave text unchanged unless the instructions call for a change. When the instructions apply but the agent won't carry them out, it answers "declined" with its reason instead of "unchanged" (D56).
+- The prompt also describes the setting truthfully (the output goes only to the agent in a session the researcher started, and the original is recorded next to it), and the user message starts with the profile's `<study_purpose>` when `defaults.purpose` is set (D57).
 - The user message carries the tool name and input, the original content (text blocks only; images are preserved and not rewritten), the instructions, and the task context if the rule opted in.
 - `output_config.format` takes a JSON schema:
-  `{decision: "unchanged"|"edit"|"replace", edits: [{find, replace, rationale}], content: string, explanation: string}`.
+  `{decision: "unchanged"|"edit"|"replace"|"declined", edits: [{find, replace, rationale}], content: string, explanation: string}`.
   Edits are applied deterministically. Each `find` must occur exactly once, and edits must not overlap. When they don't apply, the request is retried once with the error included. "replace" swaps in full content, placed in the first text segment. Only the text segments of a result are spliced, so image blocks pass through untouched.
 - Sampling settings aren't sent: the API now rejects `temperature`. Reproducibility comes from the decision cache, not from deterministic sampling.
-- A `refusal` stop reason is recorded with its category and treated as a failure. A `max_tokens` stop reason is also a failure.
+- A `refusal` stop reason and a "declined" answer are both recorded as the agent declining: the attempt's status is `refused`, the decision fails with a reason starting `rewrite agent declined`, the session gets a warning event and the `rewrite-declined` flag, and the request is not retried on that model. If the profile lists `declineFallbackModels`, the same request (without retry feedback) goes to the next model in the list; a rewrite made that way has a reason starting `rewritten by a fallback model after a decline` and the session gets the `decline-fallback` flag (D58). A `max_tokens` stop reason is also a failure.
 - For Opus 5.5 and Sonnet 5.5 the call sends the server-side `fallbacks: "default"` option, and the model that actually served the request is recorded.
 - The request's token usage is converted to cost with a bundled pricing table, which is dated and can be edited.
 

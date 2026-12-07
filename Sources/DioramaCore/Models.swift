@@ -8,7 +8,7 @@ public enum DioramaVersion {
     /// GitHub repository checked for updates (override with DIORAMA_UPDATE_REPO).
     public static let repository = "ridvanaltun/diorama"
     /// Version of the rewrite-agent system prompt + output contract. Bump on any change.
-    public static let rewritePromptVersion = "rewrite-v1"
+    public static let rewritePromptVersion = "rewrite-v2"
 }
 
 // MARK: - Rules and profiles
@@ -253,6 +253,13 @@ public struct ProfileDefaults: Codable, Sendable, Hashable {
     /// Shadow mode: run AI rewrites but never apply them. Claude gets the original; each decision
     /// records what would have changed. Not used in experiment trials.
     public var shadow: Bool
+    /// The researcher's description of what the profile's study is about, given to the rewrite agent
+    /// so it can judge the instructions with their purpose in mind (fewer needless declines, D57).
+    /// Nil when unset (so profiles without one keep their exact JSON).
+    public var purpose: String?
+    /// Models tried in order when the rewrite model declines (D58), e.g. a local `ollama:` model.
+    /// Each gets the same request. Nil when unset (so profiles without one keep their exact JSON).
+    public var declineFallbackModels: [String]?
 
     public static let defaultModel = "claude-haiku-5-5"
     public static let reviewTimeoutRange: ClosedRange<Double> = 15...120
@@ -260,9 +267,12 @@ public struct ProfileDefaults: Codable, Sendable, Hashable {
     public init(
         model: String = ProfileDefaults.defaultModel, effort: String? = nil, onFailure: FailurePolicy = .passOriginal,
         maxInputChars: Int = 200_000, timeoutSeconds: Double = 45, maxOutputTokens: Int = 16_000, dailyBudgetUSD: Double? = nil,
-        review: Bool = false, reviewTimeoutSeconds: Double = 60, shadow: Bool = false
+        review: Bool = false, reviewTimeoutSeconds: Double = 60, shadow: Bool = false, purpose: String? = nil,
+        declineFallbackModels: [String]? = nil
     ) {
+        self.declineFallbackModels = Self.cleanModels(declineFallbackModels)
         self.shadow = shadow
+        self.purpose = Self.cleanPurpose(purpose)
         self.dailyBudgetUSD = dailyBudgetUSD
         self.review = review
         self.reviewTimeoutSeconds = reviewTimeoutSeconds
@@ -287,6 +297,26 @@ public struct ProfileDefaults: Codable, Sendable, Hashable {
         review = try c.decodeIfPresent(Bool.self, forKey: .review) ?? false
         reviewTimeoutSeconds = try c.decodeIfPresent(Double.self, forKey: .reviewTimeoutSeconds) ?? d.reviewTimeoutSeconds
         shadow = try c.decodeIfPresent(Bool.self, forKey: .shadow) ?? false
+        purpose = Self.cleanPurpose(try c.decodeIfPresent(String.self, forKey: .purpose))
+        declineFallbackModels = Self.cleanModels(try c.decodeIfPresent([String].self, forKey: .declineFallbackModels))
+    }
+
+    /// Trimmed, non-blank, de-duplicated model names, or nil when none are left.
+    public static func cleanModels(_ list: [String]?) -> [String]? {
+        var seen = Set<String>()
+        let out = (list ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty && seen.insert($0).inserted }
+        return out.isEmpty ? nil : out
+    }
+
+    /// The models to try for a rewrite: `primary`, then the decline fallbacks (without repeating it).
+    public func modelChain(primary: String) -> [String] {
+        [primary] + (declineFallbackModels ?? []).filter { $0 != primary }
+    }
+
+    /// Trimmed purpose, or nil when blank.
+    public static func cleanPurpose(_ s: String?) -> String? {
+        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return t
     }
 }
 
@@ -1387,7 +1417,21 @@ public struct RuleRef: Codable, Sendable, Hashable {
     }
 }
 
+/// The rewrite agent declining an instruction that applies (decision "declined", or an API
+/// refusal). Recorded as a failed decision whose reason starts with `prefix`.
+public enum RewriteDecline {
+    public static let prefix = "rewrite agent declined"
+    public static func matches(_ reason: String) -> Bool { reason.hasPrefix(prefix) }
+    /// Reason prefix of a rewrite a fallback model made after a decline (D58).
+    public static let fallbackPrefix = "rewritten by a fallback model after a decline"
+    public static func isFallback(_ reason: String) -> Bool { reason.hasPrefix(fallbackPrefix) }
+}
+
 public struct DecisionSummary: Codable, Sendable, Hashable, Identifiable {
+    /// The rewrite agent declined to apply the rules here (the original was forwarded).
+    public var isDeclined: Bool { outcome == .failed && RewriteDecline.matches(reason) }
+    /// A decline fallback model rewrote this after the first model declined (D58).
+    public var isFallbackRewrite: Bool { outcome == .rewritten && RewriteDecline.isFallback(reason) }
     public var id: String { toolUseId }
     public var toolUseId: String
     public var sessionId: String
@@ -1821,6 +1865,10 @@ public struct ProfileRuleStats: Codable, Sendable, Hashable {
         public var rewritten: Int = 0
         public var unchanged: Int = 0
         public var failed: Int = 0
+        /// The rewrite agent declined to apply the rules (counted apart from `failed`).
+        public var declined: Int = 0
+        /// Rewritten by a decline fallback model (also counted in `rewritten`).
+        public var rescued: Int = 0
         /// Matches where other rules matched the same tool result too.
         public var shared: Int = 0
         public var classifierYes: Int = 0

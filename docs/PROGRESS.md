@@ -9,6 +9,15 @@ This file is kept current while work is in progress, so that progress survives r
 | 1 | `ArchiveURL.unwrap` and matching input patterns against the shown page (D54) | ✅ `ArchiveURLTests`, `ArchiveHookTests` |
 | 2 | Timeline note per visit; experiments count it as verification | ✅ |
 
+## Rewrite declines (2026-12-08, Unreleased)
+
+| # | Item | State |
+|---|---|---|
+| 1 | `declined` decision, `rewrite-v2` prompt, API refusals counted the same (D56) | ✅ `RewriteDeclineTests` |
+| 2 | Warning event, `rewrite-declined` flag, rule usage count, declined badge and banner in the app | ✅ (UI not checked by hand) |
+| 3 | Fewer declines: setting described in the prompt, profile study purpose sent to the rewrite agent, hint on declines (D57) | ✅ `RewriteDeclineTests` (UI not checked by hand; no live model check of the decline rate) |
+| 4 | Decline fallback models: chain in sessions and the playground, `decline-fallback` flag, fallback badge, `rescued` usage count (D58) | ✅ `RewriteDeclineTests` (UI not checked by hand) |
+
 ## Network calls from code (2026-12-08, v1.14.0)
 
 | # | Item | State |

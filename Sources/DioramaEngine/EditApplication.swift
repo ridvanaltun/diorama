@@ -12,7 +12,7 @@ public enum EditApplication {
     /// is fed back to the agent on retry).
     public static func apply(_ output: RewriteOutput, to segments: [String]) -> Result<[String], EditError> {
         switch output.decision {
-        case .unchanged:
+        case .unchanged, .declined:
             return .success(segments)
         case .replace:
             guard !output.content.isEmpty else { return .failure(EditError("decision was \"replace\" but `content` is empty")) }

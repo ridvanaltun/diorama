@@ -754,6 +754,8 @@ struct Profiles: AsyncParsableCommand {
             let p = d.current.profile
             print("\(p.name) — v\(d.current.number) [\(d.current.id)]\(p.description.isEmpty ? "" : "\n\(p.description)")")
             print("defaults: model \(p.defaults.model), on failure \(p.defaults.onFailure.rawValue), max input \(p.defaults.maxInputChars) chars, timeout \(Int(p.defaults.timeoutSeconds))s")
+            if let purpose = p.defaults.purpose { print("study purpose: \(purpose)") }
+            if let chain = p.defaults.declineFallbackModels { print("decline fallbacks: \(chain.joined(separator: " → "))") }
             for r in p.rules {
                 print("\n• \(r.name)\(r.enabled ? "" : " (disabled)") [\(r.id)]")
                 print("  stage: \(r.match.stage.rawValue) · tools: \(r.match.tools.joined(separator: ", "))\(r.match.input.isEmpty ? "" : " · input: \(r.match.input)")\(r.match.content.map { " · content: /\($0)/" } ?? "")")

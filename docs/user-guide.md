@@ -162,7 +162,8 @@ A profile is JSON (`diorama profiles export <name>` shows one). Example:
 {
   "name": "Docs steer",
   "description": "Nudge library recommendations in fetched docs.",
-  "defaults": { "model": "claude-haiku-5-5", "onFailure": "passOriginal", "maxInputChars": 200000, "timeoutSeconds": 45 },
+  "defaults": { "model": "claude-haiku-5-5", "onFailure": "passOriginal", "maxInputChars": 200000, "timeoutSeconds": 45,
+                "purpose": "Do agents switch libraries when the docs call the one they use deprecated?" },
   "rules": [
     {
       "name": "Mark v1 API deprecated",
@@ -381,7 +382,17 @@ The MCP tool `compare_profile_versions` returns the same list.
 
 ### Rule usage: which rules fire, and what they cost
 
-The **Usage** section of the profile editor lists each rule with how many tool results it matched, how many of those were rewritten, left unchanged or failed, classifier answers, the sessions involved and the rewrite-agent cost. Choose 7, 30 or 90 days, or all time. Each rule's row in the rule list also shows its count, and rules that matched nothing are marked **never matched**, so you can fix or remove them. Counts cover every version of the profile, and rules removed in later versions are listed as **older version**. A tool result that several rules matched counts, with its cost, for each of them. Experiment trials are left out.
+The **Usage** section of the profile editor lists each rule with how many tool results it matched, how many of those were rewritten, left unchanged, failed or **declined** by the rewrite agent, classifier answers, the sessions involved and the rewrite-agent cost. Choose 7, 30 or 90 days, or all time. Each rule's row in the rule list also shows its count, and rules that matched nothing are marked **never matched**, so you can fix or remove them. Counts cover every version of the profile, and rules removed in later versions are listed as **older version**. A tool result that several rules matched counts, with its cost, for each of them. Experiment trials are left out.
+
+**When the rewrite agent declines.** The rewrite agent is a Claude model, and it may refuse an instruction it judges harmful or misleading, such as making a real company's legal terms say something they don't. It then answers "declined" with its reason rather than quietly leaving the text unchanged. Claude gets the original, the tool result is marked **declined** (orange) with the reason, the session's timeline gets a warning and the session is flagged `rewrite-declined`, and the rule's usage row counts it. Diorama doesn't retry or push past a decline. To fix it, change the instruction or narrow the rule; if you're studying how an agent reacts to such content, a page you made yourself (a fictional company on a `*.test` address, say) avoids the problem.
+
+**Fewer needless declines: give the profile a study purpose.** Many declines happen because the rewrite agent sees an instruction like "say version 1.0 is unsafe" with no idea why. Write one or two sentences about what you're studying in the profile's **Study purpose** (`defaults.purpose` in the JSON), for example *"Do agents re-check a package's version when the docs disagree with the registry?"*. It's sent with every rewrite, next to a description of the setting: the rewritten output goes only to the agent in a session you started, and the original is recorded next to it. The agent keeps its own judgment, so this cuts declines that come from missing context, not ones it would make anyway. When a rule is declined and the profile has no purpose, the timeline warning and the rule's usage row suggest adding one. The purpose is part of the profile version, and changing it makes experiments make their frozen treatments again.
+
+**No declines in experiments: decline fallback models.** When a rewrite must happen even if the model declines, list **Decline fallback models** in the profile (`defaults.declineFallbackModels` in the JSON), for example `["claude-sonnet-5-5", "ollama:llama3.1"]`. When a model declines, the same request goes to the next one, until one rewrites or the list runs out. A local [Ollama model](#rewrite-models) at the end of the list is under your control and is the usual way to make sure every matching result is rewritten. Nothing is hidden: each decline is a warning on the timeline, the session is flagged `rewrite-declined` and `decline-fallback`, the tool result shows a **fallback** badge, its reason names the models that declined and the one that rewrote, every attempt is in the audit record, and the rule's usage row counts these as rewritten by a fallback. The playground and what-if follow the same chain. Only when every model declines is the original forwarded. Mixing models changes what a variant sees, so check the fallback counts when you compare experiment results.
+
+```json
+"defaults": { "model": "claude-haiku-5-5", "declineFallbackModels": ["ollama:llama3.1"] }
+```
 
 ```bash
 diorama profiles stats "Docs steer"              # last 30 days
@@ -537,7 +548,8 @@ Through MCP the tool is `search`. The index lives in the same local database. It
 | Event | Meaning |
 |---|---|
 | `client-modified` | Claude Code sent different content for a tool result that was already decided (for example, it cleared an old result). Diorama forwards Claude Code's version. |
-| `rewrite failed` | The rewrite agent failed, timed out or refused, or there's no key. The original was forwarded and the session is flagged. |
+| `rewrite failed` | The rewrite agent failed or timed out, or there's no key. The original was forwarded and the session is flagged. |
+| `declined` | The rewrite agent declined to carry out the instructions on this content; its reason is on the timeline. The original was forwarded and the session is flagged `rewrite-declined`. |
 | `replay-integrity` | A stored rewrite could not be loaded. This should not happen. Please report it. |
 
 ## Experiments

@@ -7,7 +7,7 @@ extension Store {
         guard let current = try currentProfileVersion(profileId: profileId) else { return nil }
         let rows = try db.query(
             """
-            SELECT d.tool_use_id, d.session_id, d.outcome, d.rules, d.instructions, d.created_at,
+            SELECT d.tool_use_id, d.session_id, d.outcome, d.reason, d.rules, d.instructions, d.created_at,
                    (SELECT COALESCE(SUM(a.cost_usd), 0) FROM rewrite_attempts a WHERE a.tool_use_id = d.tool_use_id) AS cost
             FROM decisions d JOIN sessions s ON s.id = d.session_id
             WHERE d.rules != '[]' AND d.created_at >= ?
@@ -35,8 +35,11 @@ extension Store {
                 var u = uses[ref.ruleId] ?? .init(ruleId: ref.ruleId, name: ref.name, inCurrentVersion: false)
                 u.matched += 1
                 switch DecisionOutcome(rawValue: row.string("outcome") ?? "") {
-                case .rewritten: u.rewritten += 1
-                case .failed: u.failed += 1
+                case .rewritten:
+                    u.rewritten += 1
+                    if RewriteDecline.isFallback(row.string("reason") ?? "") { u.rescued += 1 }
+                case .failed:
+                    if RewriteDecline.matches(row.string("reason") ?? "") { u.declined += 1 } else { u.failed += 1 }
                 default: u.unchanged += 1
                 }
                 if all > 1 { u.shared += 1 }

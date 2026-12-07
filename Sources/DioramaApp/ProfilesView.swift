@@ -309,8 +309,23 @@ struct ProfileEditor: View {
                     } header: {
                         Text("Description")
                     }
+                    Section {
+                        TextField("Study purpose", text: Binding(get: { draft.defaults.purpose ?? "" },
+                                                                 set: { draft.defaults.purpose = $0.isEmpty ? nil : $0 }),
+                                  prompt: Text("e.g. Do agents re-check a package's version when the docs disagree with the registry?"),
+                                  axis: .vertical).labelsHidden()
+                    } header: {
+                        Text("Study purpose")
+                    } footer: {
+                        Text("Sent to the rewrite agent with every rewrite, so it knows why the changes are wanted and declines less often without reason. Changing it makes experiments rewrite again.")
+                    }
                     Section("Defaults") {
                         TextField("Rewrite model", text: $draft.defaults.model)
+                        TextField("Decline fallback models", text: Binding(
+                            get: { (draft.defaults.declineFallbackModels ?? []).joined(separator: ", ") },
+                            set: { draft.defaults.declineFallbackModels = ProfileDefaults.cleanModels($0.components(separatedBy: ",")) }),
+                                  prompt: Text("e.g. ollama:llama3.1"))
+                            .help("When the rewrite model declines, the same request goes to these models in order. Each decline and the model that finally rewrote are recorded.")
                         Picker("On rewrite failure", selection: $draft.defaults.onFailure) {
                             Text("Pass original through").tag(FailurePolicy.passOriginal)
                             Text("Invalidate experiment trial").tag(FailurePolicy.invalidateTrial)
@@ -374,7 +389,8 @@ struct ProfileEditor: View {
                         Text("Rules (applied in order; later rules take priority)")
                     }
                     ProfileTestsSection(draft: $draft)
-                    if let stats { RuleUsageSection(stats: stats, days: $statsDays) }
+                    if let stats { RuleUsageSection(stats: stats, days: $statsDays, hasPurpose: draft.defaults.purpose != nil,
+                                                      hasFallback: draft.defaults.declineFallbackModels != nil) }
                     Section("Version history") {
                         ForEach(detail.versions) { v in
                             HStack {
@@ -588,11 +604,17 @@ private struct RuleUseChip: View {
 struct RuleUsageSection: View {
     let stats: ProfileRuleStats
     @Binding var days: Int
+    /// The profile has a study purpose (otherwise declines suggest adding one).
+    var hasPurpose = false
+    /// The profile has decline fallback models.
+    var hasFallback = false
 
     static func window(_ days: Int) -> String { days == 0 ? "so far" : "in the last \(Fmt.plural(days, "day"))" }
 
     static func detail(_ u: ProfileRuleStats.RuleUse) -> String {
-        var parts = ["\(u.rewritten) rewritten, \(u.unchanged) unchanged, \(u.failed) failed", "in \(Fmt.plural(u.sessions, "session"))"]
+        var parts = ["\(u.rewritten) rewritten, \(u.unchanged) unchanged, \(u.failed) failed"
+            + (u.declined > 0 ? ", \(u.declined) declined" : "")
+            + (u.rescued > 0 ? " (\(u.rescued) by a decline fallback)" : ""), "in \(Fmt.plural(u.sessions, "session"))"]
         if u.classifierYes + u.classifierNo > 0 { parts.append("classifier \(u.classifierYes) yes / \(u.classifierNo) no") }
         if u.shared > 0 { parts.append("\(u.shared) shared with other rules") }
         if let last = u.lastMatchedAt { parts.append("last \(Fmt.relative(last))") }
@@ -616,6 +638,13 @@ struct RuleUsageSection: View {
                     if u.matched > 0 {
                         OutcomeBar(use: u)
                         Text(Self.detail(u)).font(.caption).foregroundStyle(.secondary)
+                        if u.declined > 0 {
+                            Label("The rewrite agent declined this rule \(Fmt.plural(u.declined, "time")); the original was forwarded. The session timelines have its reasons."
+                                  + (hasPurpose ? "" : " A study purpose for the profile can prevent needless declines.")
+                                  + (hasFallback ? "" : " Decline fallback models can rewrite what the first model declines."),
+                                  systemImage: "hand.raised")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
                     }
                 }
                 .padding(.vertical, 2)
@@ -640,7 +669,7 @@ struct RuleUsageSection: View {
     }
 }
 
-/// Rewritten, unchanged and failed shares of a rule's matches.
+/// Rewritten, unchanged, failed and declined shares of a rule's matches.
 private struct OutcomeBar: View {
     let use: ProfileRuleStats.RuleUse
 
@@ -648,7 +677,7 @@ private struct OutcomeBar: View {
         GeometryReader { g in
             let total = max(Double(use.matched), 1)
             HStack(spacing: 1) {
-                ForEach([(use.rewritten, Color.purple), (use.unchanged, Color.secondary.opacity(0.4)), (use.failed, Color.red)], id: \.1) { n, c in
+                ForEach([(use.rewritten, Color.purple), (use.unchanged, Color.secondary.opacity(0.4)), (use.failed, Color.red), (use.declined, Color.orange)], id: \.1) { n, c in
                     if n > 0 { c.frame(width: max(2, g.size.width * Double(n) / total - 1)) }
                 }
             }

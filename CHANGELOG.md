@@ -5,6 +5,11 @@ Release notes are generated from this file. Add changes under **Unreleased**;
 
 ## Unreleased
 
+### New
+- **See when the rewrite agent declines.** When the rewrite agent won't carry out an instruction (for example, making a real company's terms say something they don't), it now says so instead of quietly leaving the text unchanged. The tool result is marked **declined** with the agent's reason, the timeline gets a warning, the session is flagged `rewrite-declined`, and the profile editor's **Usage** counts declines per rule. Claude gets the original. The rewrite prompt is now `rewrite-v2`, so experiments make their frozen treatments again.
+- **Fewer needless declines.** The rewrite agent is now told the setting it works in (its output goes only to the agent in a session you started, and the original is kept next to it), and profiles have a **Study purpose** (`defaults.purpose`) that is sent with every rewrite, so the agent knows why a change is wanted. When a rule is declined in a profile without a purpose, Diorama suggests adding one. The agent still decides for itself, and remaining declines are shown as before.
+- **Decline fallback models.** List models in a profile's **Decline fallback models** (`defaults.declineFallbackModels`), such as a local `ollama:` model, and a request the rewrite model declines goes to the next model in the list, so experiments still get their rewrite. Each decline stays on the timeline, rescued results get a **fallback** badge and the `decline-fallback` flag, and rule usage counts them.
+
 ## 1.14.0 — 2026-12-08
 
 ### New
