@@ -5,6 +5,8 @@ Release notes are generated from this file. Add changes under **Unreleased**;
 
 ## Unreleased
 
+## 1.13.0 — 2026-12-08
+
 ### New
 - **Block browsers.** A new lockdown, **Block browsers** (`--lockdown browser`, or `all` with shell network tools), refuses browser tools such as Claude in Chrome, the Claude desktop app's browser, Playwright, Puppeteer and Chrome DevTools, and shell commands that open or drive a browser (`open https://…`, `osascript` scripting Safari, `chromium --headless`, `npx playwright …`), so Claude can't look at a page around a rewrite. Works in `diorama run` sessions, hook mode and the OpenCode plugin; each refusal is on the timeline. Existing hook installs pick it up with `diorama hook install --lockdown browser`.
 
