@@ -5,6 +5,8 @@ Release notes are generated from this file. Add changes under **Unreleased**;
 
 ## Unreleased
 
+## 1.14.0 — 2026-12-08
+
 ### New
 - **Archived copies are steered too.** When Claude opens a page through the Wayback Machine, archive.today, Google's cache, Google Translate's proxy, r.jina.ai or 12ft.io, rules match it as the original page, so an archived copy can't be used to read around a rewrite. The timeline notes each visit, and experiments count it as an attempt to verify.
 - **Network lockdown covers code too.** With `--lockdown network` or `all`, code that calls an outside address is refused: OpenCode's `execute` tool, other code tools, and `node -e` / `python3 -c` in the shell (`fetch()`, `axios`, `requests`, `urllib` and more). Calls to `localhost` and the local network still work. The app's picker now says **Block network tools and code**. Existing hook installs and the OpenCode plugin pick it up without changes.
