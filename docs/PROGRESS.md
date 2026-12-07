@@ -2,7 +2,7 @@
 
 This file is kept current while work is in progress, so that progress survives restarts and context limits.
 
-## Copying rules (2026-12-08, Unreleased)
+## Copying rules (2026-12-08, v1.12.0)
 
 | # | Item | State |
 |---|---|---|
@@ -11,6 +11,7 @@ This file is kept current while work is in progress, so that progress survives r
 | 3 | CLI: `diorama profiles copy-rule` (`--to`, `--name`, `--on`, `--json`, `--file`) | ✅ |
 | 4 | Docs: user guide "Copying rules" | ✅ |
 | 5 | Copy from a session: header **Copy Rule**, audit-record copy buttons, `diorama session copy-rule`; session prompt → rule | ✅ `RuleCopyTests`, CLI checked end to end |
+| 6 | Release v1.12.0 | ✅ Released with `scripts/release.sh 1.12.0` |
 | — | Later, maybe: "derived from" lineage, duplicate profiles, MCP tool | Not started |
 
 ## Archiving, purging and duplicating (2026-11-10, v1.11.0)
