@@ -477,6 +477,7 @@ struct ProfileEditor: View {
         if let d = await model.perform({ try await $0.updateProfile(profileId, draft) }) {
             detail = d
             draft = d.current.profile
+            notice = nil
             await model.refreshProfiles()
         }
     }

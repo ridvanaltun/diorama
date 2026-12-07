@@ -3,12 +3,17 @@ import Foundation
 /// Copying rules within a profile and between profiles. A copy is a new rule: it gets a new id,
 /// so it never shares usage counts, session switches or audit history with the rule it came from.
 public enum RuleCopy {
-    /// `name`, or `name (2)`, `name (3)`, … when the name is taken.
+    /// `name`, or `name (2)`, `name (3)`, … when the name is taken. A name that already ends in a
+    /// number keeps counting from its base: a copy of "A (2)" is "A (3)", not "A (2) (2)".
     public static func uniqueName(_ name: String, _ taken: Set<String>) -> String {
         guard taken.contains(name) else { return name }
+        var base = name
+        if let r = name.range(of: #" \(\d+\)$"#, options: .regularExpression), r.lowerBound > name.startIndex {
+            base = String(name[..<r.lowerBound])
+        }
         var n = 2
-        while taken.contains("\(name) (\(n))") { n += 1 }
-        return "\(name) (\(n))"
+        while taken.contains("\(base) (\(n))") { n += 1 }
+        return "\(base) (\(n))"
     }
 
     /// `rule` as a new rule for `target`: a fresh id, and a name no rule in `target` has.

@@ -24,6 +24,15 @@ import Testing
         #expect(RuleCopy.duplicate(ruleId: "missing", in: &p) == nil)
     }
 
+    @Test func copiesOfNumberedNamesKeepCountingFromTheBase() {
+        #expect(RuleCopy.uniqueName("A (2)", ["A", "A (2)"]) == "A (3)")
+        #expect(RuleCopy.uniqueName("A (2)", ["A (2)", "A (3)"]) == "A (4)")
+        #expect(RuleCopy.uniqueName("A (2)", []) == "A (2)")
+        #expect(RuleCopy.uniqueName("(2)", ["(2)"]) == "(2) (2)")
+        var target = Profile(name: "Team", rules: [rule("A"), rule("A (2)")])
+        #expect(RuleCopy.append(rule("A (2)"), to: &target).name == "A (3)")
+    }
+
     @Test func duplicateTakesAGivenName() throws {
         var p = Profile(name: "Docs", rules: [rule("A", id: "a")])
         #expect(try #require(RuleCopy.duplicate(ruleId: "a", in: &p, name: " A v2 ")).name == "A v2")
